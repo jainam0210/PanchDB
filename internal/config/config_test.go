@@ -31,6 +31,9 @@ func TestParseMinimalKeepsDefaults(t *testing.T) {
 	if c.Snapshot.Entries != 10_000 || c.Limits.KVLimits().MaxValueBytes != 1<<20 {
 		t.Errorf("wrong thresholds: %+v %+v", c.Snapshot, c.Limits)
 	}
+	if c.Snapshot.MaxIncomingBytes != 1<<30 || c.Limits.GroupCommitEvents != 1024 {
+		t.Errorf("wrong defaults: %+v %+v", c.Snapshot, c.Limits)
+	}
 }
 
 func TestParseOverridesOneNestedField(t *testing.T) {
@@ -69,6 +72,8 @@ func TestParseRejects(t *testing.T) {
 		"bad sync":          {minimal + "sync: sometimes\n", "sometimes"},
 		"zero limit":        {minimal + "limits: {batch_ops: 0}\n", "batch_ops"},
 		"zero snapshot":     {minimal + "snapshot: {entries: 0}\n", "snapshot"},
+		"zero incoming":     {minimal + "snapshot: {max_incoming_bytes: 0}\n", "max_incoming_bytes"},
+		"zero group commit": {minimal + "limits: {group_commit_events: 0}\n", "group_commit_events"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := Parse([]byte(tc.in))

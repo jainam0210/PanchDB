@@ -9,23 +9,19 @@
 //   - It may lose, delay, duplicate and reorder messages. The core copes.
 //   - Every request given to Send ends in exactly one call of
 //     Handler.HandleResponse or Handler.HandleSendFailed, also when it was
-//     dropped from a queue, replaced by a newer heartbeat, hit a deadline, or
-//     its snapshot no longer exists. Only Close ends this duty.
+//     dropped from a queue, replaced by a newer heartbeat, hit a deadline, its
+//     snapshot no longer exists, or the transport was closed meanwhile.
 //   - It holds no lock while it calls the handler or the network.
 package transport
 
 import (
 	"context"
-	"errors"
 	"io"
 
 	"github.com/jainam0210/PanchDB/internal/raft"
 	"github.com/jainam0210/PanchDB/internal/snapshot"
 	"github.com/jainam0210/PanchDB/internal/wal"
 )
-
-// ErrNotImplemented marks the parts that later steps still have to add.
-var ErrNotImplemented = errors.New("transport: not implemented yet")
 
 // Transport connects one node to its peers.
 type Transport interface {
@@ -35,8 +31,9 @@ type Transport interface {
 	// It takes requests only. A reply, which is a raft.Send with a Call, goes
 	// back as the result of Handler.HandleRequest.
 	Send(reqs []raft.Send)
-	// Close cancels calls in progress and joins every goroutine. The handler is
-	// not called after it returns.
+	// Close cancels calls in progress, fails every request that is left, and
+	// joins every goroutine. The handler is not called after it returns. The
+	// caller must not call Send during or after Close.
 	Close() error
 }
 
