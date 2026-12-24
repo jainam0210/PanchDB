@@ -603,6 +603,9 @@ type AppendEntriesResponse struct {
 	ConflictTerm  uint64 `protobuf:"varint,8,opt,name=conflict_term,json=conflictTerm,proto3" json:"conflict_term,omitempty"`
 	ConflictIndex uint64 `protobuf:"varint,9,opt,name=conflict_index,json=conflictIndex,proto3" json:"conflict_index,omitempty"`
 	LastLogIndex  uint64 `protobuf:"varint,10,opt,name=last_log_index,json=lastLogIndex,proto3" json:"last_log_index,omitempty"`
+	// Echo of the request's term. It differs from term when the responder refuses
+	// a stale request, and the leader then ignores the reply.
+	RequestTerm   uint64 `protobuf:"varint,11,opt,name=request_term,json=requestTerm,proto3" json:"request_term,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -703,6 +706,13 @@ func (x *AppendEntriesResponse) GetConflictIndex() uint64 {
 func (x *AppendEntriesResponse) GetLastLogIndex() uint64 {
 	if x != nil {
 		return x.LastLogIndex
+	}
+	return 0
+}
+
+func (x *AppendEntriesResponse) GetRequestTerm() uint64 {
+	if x != nil {
+		return x.RequestTerm
 	}
 	return 0
 }
@@ -934,8 +944,10 @@ type InstallSnapshotResponse struct {
 	Term              uint64                 `protobuf:"varint,3,opt,name=term,proto3" json:"term,omitempty"`
 	Success           bool                   `protobuf:"varint,4,opt,name=success,proto3" json:"success,omitempty"`
 	LastIncludedIndex uint64                 `protobuf:"varint,5,opt,name=last_included_index,json=lastIncludedIndex,proto3" json:"last_included_index,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// As in AppendEntriesResponse.
+	RequestTerm   uint64 `protobuf:"varint,6,opt,name=request_term,json=requestTerm,proto3" json:"request_term,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InstallSnapshotResponse) Reset() {
@@ -1003,6 +1015,13 @@ func (x *InstallSnapshotResponse) GetLastIncludedIndex() uint64 {
 	return 0
 }
 
+func (x *InstallSnapshotResponse) GetRequestTerm() uint64 {
+	if x != nil {
+		return x.RequestTerm
+	}
+	return 0
+}
+
 var File_panchdb_v1_raft_proto protoreflect.FileDescriptor
 
 const file_panchdb_v1_raft_proto_rawDesc = "" +
@@ -1051,7 +1070,7 @@ const file_panchdb_v1_raft_proto_rawDesc = "" +
 	"\aentries\x18\x06 \x03(\v2\x11.panchdb.v1.EntryR\aentries\x12#\n" +
 	"\rleader_commit\x18\a \x01(\x04R\fleaderCommit\x12\x1d\n" +
 	"\n" +
-	"read_round\x18\b \x01(\x04R\treadRound\"\xdf\x02\n" +
+	"read_round\x18\b \x01(\x04R\treadRound\"\x82\x03\n" +
 	"\x15AppendEntriesResponse\x12.\n" +
 	"\x06header\x18\x01 \x01(\v2\x16.panchdb.v1.PeerHeaderR\x06header\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq\x12\x12\n" +
@@ -1065,7 +1084,8 @@ const file_panchdb_v1_raft_proto_rawDesc = "" +
 	"\rconflict_term\x18\b \x01(\x04R\fconflictTerm\x12%\n" +
 	"\x0econflict_index\x18\t \x01(\x04R\rconflictIndex\x12$\n" +
 	"\x0elast_log_index\x18\n" +
-	" \x01(\x04R\flastLogIndex\"\x89\x01\n" +
+	" \x01(\x04R\flastLogIndex\x12!\n" +
+	"\frequest_term\x18\v \x01(\x04R\vrequestTerm\"\x89\x01\n" +
 	"\x16InstallSnapshotRequest\x124\n" +
 	"\x06header\x18\x01 \x01(\v2\x1a.panchdb.v1.SnapshotHeaderH\x00R\x06header\x121\n" +
 	"\x05chunk\x18\x02 \x01(\v2\x19.panchdb.v1.SnapshotChunkH\x00R\x05chunkB\x06\n" +
@@ -1079,13 +1099,14 @@ const file_panchdb_v1_raft_proto_rawDesc = "" +
 	"\x04size\x18\x06 \x01(\x04R\x04size\";\n" +
 	"\rSnapshotChunk\x12\x16\n" +
 	"\x06offset\x18\x01 \x01(\x04R\x06offset\x12\x12\n" +
-	"\x04data\x18\x02 \x01(\fR\x04data\"\xb9\x01\n" +
+	"\x04data\x18\x02 \x01(\fR\x04data\"\xdc\x01\n" +
 	"\x17InstallSnapshotResponse\x12.\n" +
 	"\x06header\x18\x01 \x01(\v2\x16.panchdb.v1.PeerHeaderR\x06header\x12\x10\n" +
 	"\x03seq\x18\x02 \x01(\x04R\x03seq\x12\x12\n" +
 	"\x04term\x18\x03 \x01(\x04R\x04term\x12\x18\n" +
 	"\asuccess\x18\x04 \x01(\bR\asuccess\x12.\n" +
-	"\x13last_included_index\x18\x05 \x01(\x04R\x11lastIncludedIndex*U\n" +
+	"\x13last_included_index\x18\x05 \x01(\x04R\x11lastIncludedIndex\x12!\n" +
+	"\frequest_term\x18\x06 \x01(\x04R\vrequestTerm*U\n" +
 	"\tEntryType\x12\x1a\n" +
 	"\x16ENTRY_TYPE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ENTRY_TYPE_COMMAND\x10\x01\x12\x14\n" +

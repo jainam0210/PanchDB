@@ -116,7 +116,8 @@ Persistent: `currentTerm`, `votedFor`, log. Volatile: role, known leader, `commi
 - If `prevLogIndex` is below the receiver's snapshot index, the prefix through the snapshot is known to match. Trim it and continue.
 - Truncating at or below `commitIndex` is a fatal assertion failure.
 - Failure replies carry the conflict term and its first index, or the receiver's log end. The leader uses them to skip a whole term.
-- Responses echo the request's sequence number, `prevLogIndex` and entry count.
+- AppendEntries and InstallSnapshot replies echo the request's term next to the responder's own. A higher own term makes the leader step down. After that check, the leader ignores a reply completely if the echoed term is not its current term: no read round, `matchIndex`, `nextIndex`, in-flight slot or CheckQuorum contact. The responder's own term is not enough, because it refuses a delayed request of an earlier term with the current one.
+- Append responses also echo the request's sequence number, `prevLogIndex` and entry count.
   - Success: `matchIndex = max(matchIndex, prev + count)`.
   - Failure: ignore unless it answers the current in-flight probe and `prev > matchIndex`. `nextIndex` never drops to or below `matchIndex`.
 - A peer that needs a compacted entry moves to snapshot mode.
@@ -129,7 +130,7 @@ The leader counts itself only after `Persisted`. It finds the largest N where a 
 
 1. If the leader has not committed an entry in its own term, the read waits. The queue is bounded.
 2. Record `readIndex = commitIndex` and assign the read to the **next** heartbeat round. A round that has already been sent cannot confirm it.
-3. The read is confirmed when a majority, including self, answers that round or a later one in the same term. A log-mismatch rejection at the same term still counts, because it recognises the leader.
+3. The read is confirmed when a majority, including self, answers that round or a later one in the same term. A log-mismatch rejection of a request of the same term still counts, also from a peer with an empty log, because it recognises the leader. A refusal of a request of an earlier term never counts (section 5.4).
 4. Wait until the local applied index is at least `readIndex`, then read the state machine.
 5. On loss of leadership, all pending reads fail. A failed read is always safe to retry.
 
