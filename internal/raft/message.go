@@ -5,9 +5,13 @@ package raft
 // Seq rules, for every request type:
 //
 //   - The sender gives each request a Seq that increases within one run of the
-//     node. It restarts after a crash, so a stale reply is recognised by its
-//     Term as well as its Seq.
+//     node. It restarts after a crash, so Seq alone does not identify a request.
 //   - A response echoes the Seq of its request.
+//   - The Term of a response is the responder's, so a refusal of an old request
+//     can carry the current term. Responses to a leader's requests therefore
+//     also echo the request's term, as RequestTerm. A leader ignores a response
+//     whose RequestTerm is not its current term, after it has checked Term for a
+//     higher one.
 //
 // A core answers every request it receives with exactly one response, in the
 // Effects of the same Step. This includes stale, duplicate and rejected
@@ -74,9 +78,12 @@ type AppendRequest struct {
 // AppendResponse answers an AppendRequest. Success may be sent only after every
 // entry of the request is synced in the responder's log.
 type AppendResponse struct {
-	Seq     uint64
-	Term    uint64
-	Success bool
+	Seq uint64
+	// Term is the responder's current term, and RequestTerm echoes the request.
+	// They differ when the responder refuses a stale request.
+	Term        uint64
+	RequestTerm uint64
+	Success     bool
 
 	// Echoes of the request. On success, the responder's log matches the
 	// leader's through PrevLogIndex + EntryCount.
@@ -117,8 +124,10 @@ type SnapshotRequest struct {
 // also covers a snapshot the responder ignored because it had already committed
 // past it: either way its log matches through LastIncludedIndex.
 type SnapshotResponse struct {
-	Seq               uint64
+	Seq uint64
+	// Term and RequestTerm are as in AppendResponse.
 	Term              uint64
+	RequestTerm       uint64
 	Success           bool
 	LastIncludedIndex uint64
 }
