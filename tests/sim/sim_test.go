@@ -180,11 +180,7 @@ func real(t *testing.T, seed uint64, n int) *cluster {
 	t.Helper()
 	c := newCluster(seed, n, boot)
 	track(t, c)
-	err := c.until(0, nil)
-	if errors.Is(err, node.ErrNotImplemented) {
-		t.Skipf("seed=%d needs merged Raft, OpenStorage, Driver, Applier and KV (Step 1 stubs)", seed)
-	}
-	require(t, err)
+	require(t, c.until(0, nil))
 	return c
 }
 func scheduleWorkload(c *cluster) {

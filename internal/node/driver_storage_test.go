@@ -3,10 +3,7 @@ package node
 import (
 	"bytes"
 	"errors"
-	"io"
 	"io/fs"
-	"maps"
-	"path"
 	"slices"
 	"strings"
 	"testing"
@@ -17,216 +14,8 @@ import (
 	"github.com/jainam0210/PanchDB/internal/wal"
 )
 
-// A single-threaded test disk. Names and file contents have independent
-// durability. Restart can keep the page cache or lose unsynced changes.
-type inode struct{ data, synced []byte }
-
-type disk struct {
-	vfs.FS       // directories already exist and these tests need no lock
-	live, stable map[string]*inode
-	calls        []string
-	stop         int
-	once         error
-	failed       bool
-	tear         bool
-}
-
-func newDisk() *disk { return &disk{live: map[string]*inode{}, stable: map[string]*inode{}} }
-
-func (d *disk) restart(keep bool) *disk {
-	n := newDisk()
-	n.stable = maps.Clone(d.stable)
-	if keep {
-		n.live = maps.Clone(d.live)
-	} else {
-		n.live = maps.Clone(n.stable)
-		for _, f := range n.live {
-			f.data = bytes.Clone(f.synced)
-		}
-	}
-	return n
-}
-
-func (d *disk) call(op, name string) error {
-	d.calls = append(d.calls, op+" "+name)
-	if len(d.calls) == d.stop {
-		if d.once != nil {
-			return d.once
-		}
-		d.failed = true
-	}
-	if d.failed {
-		return vfs.ErrCrashed
-	}
-	return nil
-}
-
-type file struct {
-	*inode
-	d    *disk
-	name string
-}
-
-func (d *disk) Create(name string) (vfs.File, error) {
-	if err := d.call("create", name); err != nil {
-		return nil, err
-	}
-	if d.live[name] != nil {
-		return nil, fs.ErrExist
-	}
-	d.live[name] = new(inode)
-	return &file{d.live[name], d, name}, nil
-}
-
-func (d *disk) Open(name string) (vfs.File, error) {
-	if err := d.call("open", name); err != nil {
-		return nil, err
-	}
-	if d.live[name] == nil {
-		return nil, fs.ErrNotExist
-	}
-	return &file{d.live[name], d, name}, nil
-}
-
-func (d *disk) OpenAppend(name string) (vfs.File, error) { return d.Open(name) }
-
-func (d *disk) Rename(a, b string) error {
-	if err := d.call("rename", b); err != nil {
-		return err
-	}
-	if d.live[a] == nil {
-		return fs.ErrNotExist
-	}
-	d.live[b] = d.live[a]
-	delete(d.live, a)
-	return nil
-}
-
-func (d *disk) Remove(name string) error {
-	if err := d.call("remove", name); err != nil {
-		return err
-	}
-	if d.live[name] == nil {
-		return fs.ErrNotExist
-	}
-	delete(d.live, name)
-	return nil
-}
-
-func (d *disk) List(dir string) ([]string, error) {
-	if err := d.call("list", dir); err != nil {
-		return nil, err
-	}
-	var names []string
-	for name := range d.live {
-		if path.Dir(name) == dir {
-			names = append(names, path.Base(name))
-		}
-	}
-	slices.Sort(names)
-	return names, nil
-}
-
-func (d *disk) SyncDir(dir string) error {
-	if err := d.call("dir", dir); err != nil {
-		return err
-	}
-	for name := range d.stable {
-		if path.Dir(name) == dir {
-			delete(d.stable, name)
-		}
-	}
-	for name, f := range d.live {
-		if path.Dir(name) == dir {
-			d.stable[name] = f
-		}
-	}
-	return nil
-}
-
-func (f *file) ReadAt(p []byte, off int64) (int, error) {
-	if err := f.d.call("read", f.name); err != nil {
-		return 0, err
-	}
-	return bytes.NewReader(f.data).ReadAt(p, off)
-}
-
-func (f *file) Write(p []byte) (int, error) {
-	if err := f.d.call("write", f.name); err != nil {
-		if f.d.tear {
-			n := len(p) / 2
-			f.data = append(f.data, p[:n]...)
-			return n, err
-		}
-		return 0, err
-	}
-	f.data = append(f.data, p...)
-	return len(p), nil
-}
-
-func (f *file) Sync() error {
-	if err := f.d.call("sync", f.name); err != nil {
-		return err
-	}
-	f.synced = bytes.Clone(f.data)
-	return nil
-}
-
-func (f *file) Truncate(size int64) error {
-	if err := f.d.call("truncate", f.name); err != nil {
-		return err
-	}
-	if size > int64(len(f.data)) {
-		return io.ErrUnexpectedEOF
-	}
-	f.data = f.data[:size]
-	return nil
-}
-
-func (f *file) Size() (int64, error) { return int64(len(f.data)), f.d.call("size", f.name) }
-
-func (f *file) Close() error { return f.d.call("close", f.name) }
-
-func must(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// Replay through the first uninterrupted run, including a crash immediately
-// after success. A failed call may only be followed by closes.
-func crashEach(t *testing.T, prepare func(*disk) func() error, check func(*disk, bool)) {
-	t.Helper()
-	for _, keep := range []bool{false, true} {
-		for n := 1; ; n++ {
-			d := newDisk()
-			work := prepare(d)
-			d.calls = nil
-			d.stop = n
-			d.tear = keep
-			err := work()
-			if d.failed != (err != nil) {
-				t.Fatalf("stop=%d calls=%v err=%v", n, d.calls, err)
-			}
-			if d.failed {
-				for _, op := range d.calls[n:] {
-					if !bytes.HasPrefix([]byte(op), []byte("close ")) {
-						t.Fatalf("continued after call %d: %v", n, d.calls)
-					}
-				}
-			}
-			t.Logf("keep=%v stop=%d calls=%v", keep, n, d.calls)
-			check(d.restart(keep), !d.failed)
-			if !d.failed {
-				break
-			}
-		}
-	}
-}
-
 func logOptions() wal.LogOptions {
-	return wal.LogOptions{Dir: "wal", QuarantineDir: "q", SegmentBytes: 1}
+	return wal.LogOptions{Dir: "wal", QuarantineDir: "q", SegmentBytes: 1, Term: 9}
 }
 
 func openLog(t *testing.T, d *disk, o wal.LogOptions) wal.Log {
@@ -278,11 +67,11 @@ func TestMetaReplacement(t *testing.T) {
 	if _, err := wal.CreateMeta(d, ".", 0); !errors.Is(err, fs.ErrExist) {
 		t.Fatal(err)
 	}
-	d.live["meta"].data[5] ^= 1
+	d.flip(t, "meta", 5)
 	if _, err := wal.OpenMeta(d, ".", 0); !errors.Is(err, wal.ErrCorrupt) {
 		t.Fatal(err)
 	}
-	d.stop = len(d.calls) + 3
+	d.stop, d.fault = len(d.calls)+3, vfs.FaultError
 	if m.Save(next) == nil || !errors.Is(m.Save(next), wal.ErrFailed) {
 		t.Fatal("metadata store still usable")
 	}
@@ -372,7 +161,7 @@ func TestLogLookupsAndOrdering(t *testing.T) {
 	if !slices.Equal(d.calls[:8], []string{"create " + name, "write " + name, "sync " + name, "close " + name, "dir wal", "open " + name, "write " + name, "sync " + name}) {
 		t.Fatal(d.calls)
 	}
-	if l.SizeBytes() != int64(len(d.live[name].data)) {
+	if l.SizeBytes() != int64(len(d.read(t, name))) {
 		t.Fatal("size")
 	}
 	es, err := l.Entries(1, 2)
@@ -394,8 +183,8 @@ func TestLogLookupsAndOrdering(t *testing.T) {
 
 func segmentName(t *testing.T, d *disk, i int) string {
 	t.Helper()
-	names, err := d.List("wal")
-	must(t, err)
+	var names []string
+	d.quietly(t, func() (err error) { names, err = d.List("wal"); return err })
 	return "wal/" + names[i]
 }
 
@@ -408,26 +197,25 @@ func damaged(t *testing.T, d *disk, kind string) wal.LogOptions {
 		starts = append(starts, l.SizeBytes())
 		must(t, l.Append([]raft.Entry{entry(i)}))
 	}
-	b := d.live[segmentName(t, d, 0)]
+	name := segmentName(t, d, 0)
+	b := d.read(t, name)
 	switch kind {
 	case "header":
-		b.data[1] ^= 1
+		b[1] ^= 1
 	case "middle header":
-		b.data[starts[1]+4] ^= 1
+		b[starts[1]+4] ^= 1
 	case "middle payload":
-		b.data[starts[2]-1] ^= 1
+		b[starts[2]-1] ^= 1
 	case "final header":
-		b.data[starts[2]+4] ^= 1
+		b[starts[2]+4] ^= 1
 	case "final payload", "penultimate":
-		b.data[len(b.data)-1] ^= 1
+		b[len(b)-1] ^= 1
 	case "hidden":
-		b.data = append(make([]byte, 32767), b.data[starts[2]:]...)
+		b = append(make([]byte, 32767), b[starts[2]:]...)
 	}
-	b.synced = bytes.Clone(b.data)
+	d.put(t, name, b)
 	if kind == "penultimate" || kind == "unfinished" {
-		name := "wal/00000000000000000002-00000000000000000004.seg"
-		d.live[name] = &inode{data: []byte("bad"), synced: []byte("bad")}
-		d.stable[name] = d.live[name]
+		d.put(t, "wal/00000000000000000002-00000000000000000004.seg", []byte("bad"))
 	}
 	return o
 }
@@ -459,7 +247,7 @@ func TestTornRecovery(t *testing.T) {
 			var want []byte
 			crashEach(t, func(d *disk) func() error {
 				o = damaged(t, d, kind)
-				b := d.live[segmentName(t, d, 0)].data
+				b := d.read(t, segmentName(t, d, 0))
 				want = bytes.Clone(b[len(b)-50:])
 				if kind == "unfinished" {
 					want = []byte("bad")
@@ -482,7 +270,7 @@ func TestTornRecovery(t *testing.T) {
 				}
 				names, err := d.List("q")
 				must(t, err)
-				if len(names) != 1 || !bytes.Equal(d.live["q/"+names[0]].data, want) {
+				if len(names) != 1 || !bytes.Equal(d.read(t, "q/"+names[0]), want) {
 					t.Fatal("lost quarantine", names)
 				}
 			})

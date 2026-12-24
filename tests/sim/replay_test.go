@@ -13,35 +13,36 @@ import (
 func TestProcessReplay(t *testing.T) {
 	exe, err := os.Executable()
 	require(t, err)
-	for _, name := range []string{"TestReplay", "TestSeeds"} {
-		t.Run(name, func(t *testing.T) {
+	for _, tc := range []struct{ name, seed string }{
+		{"TestReplay", "19"}, {"TestSeeds", "19"},
+		{"TestFaults", "17"}, {"TestFaults", "19"}, // one of each profile
+	} {
+		name, seed := tc.name, tc.seed
+		t.Run(name+"/"+seed, func(t *testing.T) {
 			run := func() string {
 				cmd := exec.Command(exe, "-test.run=^"+name+"$", "-test.v")
-				cmd.Env = append(cmd.Environ(), "SEED=19", "GORACE=atexit_sleep_ms=0")
+				cmd.Env = append(cmd.Environ(), "SEED="+seed, "SIM_SEEDS=", "GORACE=atexit_sleep_ms=0")
 				output, err := cmd.CombinedOutput()
 				if err != nil {
-					t.Fatalf("seed=19 child %s: %v\n%s", name, err, output)
+					t.Fatalf("seed=%s child %s: %v\n%s", seed, name, err, output)
 				}
 				for line := range strings.SplitSeq(string(output), "\n") {
-					if name == "TestSeeds" && strings.Contains(line, "seed=19 needs merged") {
-						t.Skip("seed=19 real subprocess replay requires merged OpenStorage, driver, Raft and KV")
-					}
-					if _, hash, ok := strings.Cut(line, "seed=19 hash="); ok {
+					if _, hash, ok := strings.Cut(line, "seed="+seed+" hash="); ok {
 						digest, err := hex.DecodeString(hash)
 						if err != nil || len(digest) != 32 {
-							t.Fatalf("invalid seed=19 trace hash %q", hash)
+							t.Fatalf("seed=%s invalid trace hash %q", seed, hash)
 						}
 						return hash
 					}
 				}
-				t.Fatalf("seed=19 missing child hash\n%s", output)
+				t.Fatalf("seed=%s missing child hash\n%s", seed, output)
 				return ""
 			}
 			a, b := run(), run()
 			if a != b {
-				t.Fatalf("seed=19 child hashes differ %s %s", a, b)
+				t.Fatalf("seed=%s child hashes differ %s %s", seed, a, b)
 			}
-			t.Logf("seed=19 child hashes %s %s", a, b)
+			t.Logf("seed=%s child hashes %s %s", seed, a, b)
 		})
 	}
 }

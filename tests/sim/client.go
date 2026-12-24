@@ -203,9 +203,15 @@ func (c *cluster) heal(budget int) error {
 		clear(c.blocked)
 		c.route = nil
 		c.noisy = false
+		if c.actors != nil {
+			c.actors.stopped = true
+		}
 		for _, m := range c.nodes {
 			m.tick = 10
 			m.fault = nil
+			if err := c.resume(m); err != nil {
+				return err
+			}
 			if m.live == nil {
 				if err := c.start(m, false); err != nil {
 					return err

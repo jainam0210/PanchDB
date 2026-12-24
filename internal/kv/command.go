@@ -71,10 +71,6 @@ type Codec interface {
 	Decode(data []byte) (Command, error)
 }
 
-// ErrNotImplemented marks the parts that the state machine lane still has to
-// add.
-var ErrNotImplemented = errors.New("kv: not implemented yet")
-
 // ErrInvalid is matched by every error of Limits.Check.
 var ErrInvalid = errors.New("invalid request")
 

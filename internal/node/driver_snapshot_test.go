@@ -173,7 +173,7 @@ func TestSnapshotVerification(t *testing.T) {
 		if renamed < 0 || d.calls[renamed+1] != "dir snap" || d.calls[renamed+2] != "open "+name || !slices.Contains(d.calls, "read "+name) {
 			t.Fatal(d.calls)
 		}
-		d.live[name].data[offset] ^= 1
+		d.flip(t, name, offset)
 		r, err := s.OpenBody(p)
 		if err == nil {
 			_, err = io.ReadAll(r)
@@ -289,13 +289,16 @@ func TestIdenticalSnapshotFiles(t *testing.T) {
 }
 
 // Corrupt the renamed file before Save gets a chance to verify it.
-type corruptOnRename struct{ *disk }
+type corruptOnRename struct {
+	*disk
+	t *testing.T
+}
 
 func (d corruptOnRename) Rename(from, to string) error {
 	if err := d.disk.Rename(from, to); err != nil {
 		return err
 	}
-	d.live[to].data[0] ^= 1
+	d.flip(d.t, to, 0)
 	return nil
 }
 
@@ -303,7 +306,7 @@ func TestReadBackFailure(t *testing.T) {
 	d := newDisk()
 	old := wal.Position{Index: 1, Term: 1}
 	save(t, snapshots(t, d), old)
-	s, err := snapshot.Open(corruptOnRename{d}, snapshot.Options{Dir: "snap"})
+	s, err := snapshot.Open(corruptOnRename{d, t}, snapshot.Options{Dir: "snap"})
 	must(t, err)
 	_, err = s.Save(wal.Position{Index: 2, Term: 1}, bytes.NewBufferString("new"))
 	if !errors.Is(err, snapshot.ErrCorrupt) {

@@ -92,6 +92,10 @@ func (n *simNode) view() (view, error) {
 }
 func (n *simNode) encode(cmd kv.Command) ([]byte, error) { return n.codec.Encode(cmd) }
 func (n *simNode) get(key []byte) ([]byte, bool)         { v, ok, _ := n.sm.Get(key); return v, ok }
+func (n *simNode) scan(prefix, after []byte, limit int) ([]kv.KeyValue, bool) {
+	pairs, more, _ := n.sm.Scan(prefix, after, limit)
+	return pairs, more
+}
 func (n *simNode) raw(req raft.SnapshotRequest) ([]byte, error) {
 	r, _, err := n.storage.Snapshots.OpenRaw(wal.Position{Index: req.LastIncludedIndex, Term: req.LastIncludedTerm})
 	if err != nil {
@@ -101,10 +105,10 @@ func (n *simNode) raw(req raft.SnapshotRequest) ([]byte, error) {
 	return data, errors.Join(err, r.Close())
 }
 
-// takeSnapshot does the worker's job. The simulator may run other steps between
-// the image and the save, and between the save and the event.
-func (n *simNode) takeSnapshot() (raft.Event, error) {
-	img := n.sm.Image()
+// image and save do the worker's job. The simulator may run other steps between
+// the two, and between the save and the event.
+func (n *simNode) image() kv.Image { return n.sm.Image() }
+func (n *simNode) save(img kv.Image) (raft.Event, error) {
 	info, err := n.storage.Snapshots.Save(img.Position(), img)
 	if errors.Is(err, snapshot.ErrOutdated) {
 		return nil, nil

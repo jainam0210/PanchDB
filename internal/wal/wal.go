@@ -67,8 +67,6 @@ var (
 	ErrCompacted = errors.New("wal: entry was compacted")
 	// ErrOutOfRange means that an index is after the end of the log.
 	ErrOutOfRange = errors.New("wal: index is past the end of the log")
-	// ErrNotImplemented marks the parts that the storage lane still has to add.
-	ErrNotImplemented = errors.New("wal: not implemented yet")
 )
 
 // SyncMode says when writes are synced.
@@ -153,6 +151,9 @@ type LogOptions struct {
 	// Snapshot is the position of the newest verified snapshot, or zero. The
 	// log is checked against it as in SPEC section 6.5, steps 5 and 6.
 	Snapshot Position
+	// Term is the current term from the metadata. Metadata is always synced
+	// first, so an entry of a later term means that one of the two is damaged.
+	Term uint64
 	// SegmentBytes is the rotation size, by default 16 MiB.
 	SegmentBytes int64
 	Sync         SyncMode

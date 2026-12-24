@@ -81,6 +81,47 @@ func TestAppendSyncBeforeReply(t *testing.T) {
 	}
 }
 
+// The same for the first append of a node, which also creates a segment. The
+// reply needs the synced header, the synced name of the file and the synced
+// frame. Missing any of them, the cut is missed or a reply gets out.
+func TestAppendSyncCuts(t *testing.T) {
+	for _, cut := range []string{"header", "directory", "frame"} {
+		t.Run(cut, func(t *testing.T) {
+			c := real(t, 118, 3)
+			m := c.node(2)
+			created, syncs, hit, reply := false, 0, false, false
+			m.fault = func(op vfs.Op) vfs.Fault {
+				segment := strings.HasSuffix(op.Name, ".seg")
+				switch {
+				case op.Kind == vfs.OpCreate && segment:
+					created = true
+				case op.Kind == vfs.OpSync && segment:
+					syncs++
+					hit = cut == "header" && syncs == 1 || cut == "frame" && syncs == 2
+				case op.Kind == vfs.OpSyncDir && created && path.Clean(op.Name) == "data/wal":
+					hit = cut == "directory"
+				}
+				if hit {
+					return vfs.FaultCrashBefore
+				}
+				return vfs.FaultNone
+			}
+			c.route = func(_, _ id, msg raft.Message) []int {
+				if !msg.IsRequest() {
+					reply = true
+					return nil
+				}
+				return []int{1}
+			}
+			require(t, c.send(c.node(1), raft.Send{To: 2, Msg: raft.AppendRequest{Seq: 1, Term: 1, Entries: entries(1)}}))
+			require(t, c.until(2, nil))
+			if !hit || reply || m.live != nil {
+				t.Fatalf("append %s sync cut hit=%t reply=%t stopped=%t", cut, hit, reply, m.live == nil)
+			}
+		})
+	}
+}
+
 // In one member, a commit cannot possibly be due to other replicas.
 // Observe each driver-issued Step, since the final Process output hides
 // whether the core committed before or after the Persisted notification.
@@ -113,9 +154,6 @@ func TestLeaderWaitsForPersisted(t *testing.T) {
 	t.Logf("seed=%d", seed)
 	fs := vfs.NewMemory()
 	st, err := node.OpenStorage(fs, node.StorageOptions{Dir: "data", ClusterID: "sim", NodeID: 1, Init: node.InitNew, SegmentBytes: 1024, MaxSnapshotBytes: 64 << 20})
-	if errors.Is(err, node.ErrNotImplemented) {
-		t.Skip("requires merged OpenStorage, driver and Raft")
-	}
 	require(t, err)
 	defer st.Close()
 	cfg := raft.Config{ID: 1, ElectionTicksMin: 10, ElectionTicksMax: 20, HeartbeatTicks: 2, MaxBatchBytes: 1 << 20, MaxBatchEntries: 16, MaxPendingReads: 64, Rand: rand.New(rand.NewPCG(seed, 1))}

@@ -19,8 +19,6 @@ import (
 var (
 	// ErrStopped is returned by a Driver or Applier after an earlier error.
 	ErrStopped = errors.New("node: stopped after an earlier error")
-	// ErrNotImplemented marks the parts that later steps still have to add.
-	ErrNotImplemented = errors.New("node: not implemented yet")
 )
 
 // Core is the part of *raft.Core the driver uses. Tests of the driver can use a

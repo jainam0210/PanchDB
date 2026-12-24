@@ -33,6 +33,11 @@ type checker struct {
 	images    map[uint64][32]byte
 	applied   []raft.Entry
 	committed []ack
+	// members is the cluster size. held is history: per term and node, the end
+	// of the longest log that the node held durably while that term was its
+	// current one and its last entry was of that term.
+	members int
+	held    map[uint64]map[id]uint64
 }
 
 func same(a, b raft.Entry) bool {
@@ -50,6 +55,7 @@ func (k *checker) observe(v view, acks []ack) error {
 		k.elected = make(map[uint64]view)
 		k.prefixes = make(map[wal.Position][]raft.Entry)
 		k.images = make(map[uint64][32]byte)
+		k.held = make(map[uint64]map[id]uint64)
 	}
 	// Reconstruct only from a previously witnessed prefix, even when the
 	// receiver never had those entries locally before installing a snapshot.
@@ -80,6 +86,13 @@ func (k *checker) observe(v view, acks []ack) error {
 		}
 		if seen && old.Role == raft.Leader && old.Meta.Term == term && !prefix(old.log, v.log) {
 			return fmt.Errorf("leader append-only: changed log in term %d", term)
+		}
+		// SPEC section 5.4. A violation only resends entries, so no other check
+		// would ever see it.
+		for _, p := range v.Peers {
+			if p.NextIndex <= p.MatchIndex {
+				return fmt.Errorf("leader progress: next %d for node %d, which matches through %d", p.NextIndex, p.ID, p.MatchIndex)
+			}
 		}
 		for _, a := range acks {
 			if term >= a.term && !contains(v.log, a.entry) {
@@ -136,7 +149,41 @@ func (k *checker) observe(v view, acks []ack) error {
 		return err
 	}
 	k.last[v.ID] = v
-	return nil
+	return k.hold(v)
+}
+
+// hold finds entries that are committed although no node may know it yet. An
+// entry of term T is committed once a majority have each held it durably while
+// their own term was T, and so is everything before it. The copies need not
+// exist at the same moment: whoever elects a later leader must include one of
+// these nodes, whose log was at least that up to date when it left term T. So it
+// does not matter whether a node, or the leader of T, crashes later.
+//
+// A copy received in a later term does not count. A later leader can spread an
+// old entry to a majority, and it can still be overwritten (section 5.4.2,
+// Figure 8).
+//
+// A view is taken only after the driver or the recovery returned without an
+// error. By then everything in it is synced.
+func (k *checker) hold(v view) error {
+	term := v.Meta.Term
+	if k.members == 0 || v.LastIndex == 0 || v.log[v.LastIndex-1].Term != term {
+		return nil
+	}
+	if k.held[term] == nil {
+		k.held[term] = make(map[id]uint64)
+	}
+	if v.LastIndex <= k.held[term][v.ID] {
+		return nil
+	}
+	k.held[term][v.ID] = v.LastIndex
+	ends := slices.Sorted(maps.Values(k.held[term]))
+	quorum := k.members/2 + 1
+	if len(ends) < quorum {
+		return nil
+	}
+	end := ends[len(ends)-quorum]
+	return k.commit(k.prefixes[wal.Position{Index: end, Term: term}], term)
 }
 func (k *checker) commit(log []raft.Entry, term uint64) error {
 	for i, e := range log {
@@ -168,36 +215,6 @@ func (c *cluster) check() error {
 		}
 		if err := c.safety.observe(m.state, c.clients.acks); err != nil {
 			return fmt.Errorf("node %d: %w", m.id, err)
-		}
-	}
-	// A current-term entry stored on a majority commits its prefix even
-	// when the replies have not reached the leader yet (Figure 8).
-	k := &c.safety
-	for _, m := range c.nodes {
-		if m.live == nil {
-			continue
-		}
-		v := k.last[m.id]
-		if v.Role != raft.Leader {
-			continue
-		}
-		for i := len(v.log); i > len(k.committed); i-- {
-			e := v.log[i-1]
-			if e.Term != v.Meta.Term {
-				break
-			}
-			votes := 0
-			for _, p := range c.nodes {
-				if p.live != nil && contains(k.last[p.id].log, e) {
-					votes++
-				}
-			}
-			if votes > len(c.nodes)/2 {
-				if err := k.commit(v.log[:i], e.Term); err != nil {
-					return err
-				}
-				break
-			}
 		}
 	}
 	return nil

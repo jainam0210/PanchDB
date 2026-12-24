@@ -9,6 +9,7 @@ import (
 
 	"github.com/jainam0210/PanchDB/internal/raft"
 	"github.com/jainam0210/PanchDB/internal/snapshot"
+	"github.com/jainam0210/PanchDB/internal/vfs"
 	"github.com/jainam0210/PanchDB/internal/wal"
 	"go.uber.org/goleak"
 )
@@ -125,8 +126,7 @@ func TestDriverSyncFailure(t *testing.T) {
 				c := &script{steps: []raft.Effects{{Meta: &raft.Meta{Term: 1}, Append: []raft.Entry{entry(1)}, Commit: 1, Send: []raft.Send{{Call: 1}}, Reads: []raft.ReadResult{{ID: 1}}, Proposals: []raft.ProposalResult{{ID: 1}}, RoleChange: &raft.RoleChange{Term: 1}}}}
 				driver, _ := setupDriver(t, d, c)
 				d.calls = nil
-				d.stop = stop
-				d.once = errors.New("injected I/O error")
+				d.stop, d.fault = stop, vfs.FaultError
 				out, err := driver.Process([]raft.Event{raft.Tick{}})
 				if i == 0 {
 					must(t, err)
@@ -140,7 +140,7 @@ func TestDriverSyncFailure(t *testing.T) {
 					}
 					continue
 				}
-				if !errors.Is(err, d.once) || !reflect.DeepEqual(out, Output{}) || len(c.seen) != 1 {
+				if err == nil || !strings.Contains(err.Error(), "injected I/O error") || !reflect.DeepEqual(out, Output{}) || len(c.seen) != 1 {
 					t.Fatal(out, err, c.seen)
 				}
 				for _, op := range d.calls[stop:] {

@@ -53,6 +53,10 @@ func recoverLog(fs vfs.FS, o LogOptions) (Log, Recovery, error) {
 	if l.prev.Index > o.Snapshot.Index {
 		return nil, r, fmt.Errorf("%w: gap after snapshot", ErrCorrupt)
 	}
+	// Terms never decrease along the log, so the last one is the highest.
+	if last := l.Bounds().Last; last.Term > o.Term {
+		return nil, r, fmt.Errorf("%w: entry %d of term %d, but the current term is %d", ErrCorrupt, last.Index, last.Term, o.Term)
+	}
 	term, err := l.Term(o.Snapshot.Index)
 	r.Discarded = err != nil || term != o.Snapshot.Term
 

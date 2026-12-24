@@ -2,7 +2,12 @@ package node
 
 import (
 	"errors"
+	"fmt"
 	"io"
+	iofs "io/fs"
+	"path"
+	"slices"
+	"strings"
 
 	"github.com/jainam0210/PanchDB/internal/raft"
 	"github.com/jainam0210/PanchDB/internal/snapshot"
@@ -67,10 +72,12 @@ type Storage struct {
 // simulator both start and restart nodes through it.
 //
 // Order (SPEC section 6.5): take LOCK; check or create IDENTITY; read meta;
-// remove *.tmp in every subdirectory; open the snapshot store; open the log against the newest
+// remove *.tmp; open the snapshot store; open the log against the newest
 // snapshot; build Restored. The snapshot and every segment are checked before the
 // log is changed or a segment deleted. If anything is corrupt, all segments are
-// left as they were.
+// left as they were. Corruption matches wal.ErrCorrupt or snapshot.ErrCorrupt.
+//
+// With InitNever, a missing directory is not created.
 //
 // When creating a node, IDENTITY is written last, by a temporary file, sync,
 // rename and directory sync. Its presence means that initialization finished.
@@ -80,14 +87,232 @@ type Storage struct {
 //
 // It may crash at any filesystem call, and the next call must then succeed. On
 // error it releases everything it took.
-//
-// Not implemented yet. It belongs to the storage lane.
 func OpenStorage(fs vfs.FS, opts StorageOptions) (*Storage, error) {
-	return nil, ErrNotImplemented
+	if opts.NodeID == 0 || opts.ClusterID == "" || len(opts.ClusterID) > maxClusterID {
+		return nil, errors.New("node: a node ID and a cluster ID are required")
+	}
+	if opts.Init != InitNever {
+		if err := makeDir(fs, opts); err != nil {
+			return nil, fmt.Errorf("node: create data directory: %w", err)
+		}
+	}
+	lock, err := fs.Lock(path.Join(opts.Dir, lockName))
+	if errors.Is(err, iofs.ErrNotExist) {
+		return nil, ErrNotInitialized
+	}
+	if err != nil {
+		return nil, fmt.Errorf("node: lock data directory: %w", err)
+	}
+	st := &Storage{Lock: lock}
+	if err = st.open(fs, opts); err != nil {
+		return nil, errors.Join(fmt.Errorf("node: open storage: %w", err), st.release())
+	}
+	return st, nil
+}
+
+const (
+	lockName      = "LOCK"
+	metaName      = "meta"
+	logDir        = "wal"
+	snapshotDir   = "snap"
+	quarantineDir = "quarantine"
+)
+
+func (o StorageOptions) syncDir(fs vfs.FS, dir string) error {
+	if o.Sync == wal.SyncNever {
+		return nil
+	}
+	return fs.SyncDir(dir)
+}
+
+func (o StorageOptions) subdirs() []string {
+	return []string{path.Join(o.Dir, logDir), path.Join(o.Dir, snapshotDir), path.Join(o.Dir, quarantineDir)}
+}
+
+// makeDir creates the data directory one level at a time and syncs each parent
+// before it goes deeper. So only the deepest directory that exists can be one
+// that an interrupted attempt did not sync, and its parent is synced again.
+func makeDir(fs vfs.FS, opts StorageOptions) error {
+	var missing []string
+	dir := path.Clean(opts.Dir)
+	for {
+		_, err := fs.List(dir)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, iofs.ErrNotExist) || dir == path.Dir(dir) {
+			return err
+		}
+		missing = append(missing, dir)
+		dir = path.Dir(dir)
+	}
+	if dir != path.Dir(dir) {
+		if err := opts.syncDir(fs, path.Dir(dir)); err != nil {
+			return err
+		}
+	}
+	for _, dir := range slices.Backward(missing) {
+		if err := fs.MkdirAll(dir); err != nil {
+			return err
+		}
+		if err := opts.syncDir(fs, path.Dir(dir)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Storage) open(fs vfs.FS, opts StorageOptions) error {
+	names, err := fs.List(opts.Dir)
+	if err != nil {
+		return err
+	}
+	if slices.Contains(names, identityName) {
+		if opts.Init == InitNew {
+			return ErrAlreadyInitialized
+		}
+		if err = checkIdentity(fs, opts); err != nil {
+			return err
+		}
+		if s.Meta, err = wal.OpenMeta(fs, opts.Dir, opts.Sync); err != nil {
+			return err
+		}
+		if err = removeTemps(fs, opts, opts.Dir); err != nil {
+			return err
+		}
+	} else if err = s.initialize(fs, opts, names); err != nil {
+		return err
+	}
+	// The snapshot store and the log remove their own temporary files. The log
+	// does it only after it has checked every segment.
+	if err = removeTemps(fs, opts, path.Join(opts.Dir, quarantineDir)); err != nil {
+		return err
+	}
+
+	s.Snapshots, err = snapshot.Open(fs, snapshot.Options{
+		Dir: path.Join(opts.Dir, snapshotDir), MaxBytes: opts.MaxSnapshotBytes, Sync: opts.Sync,
+	})
+	if err != nil {
+		return err
+	}
+	meta := s.Meta.Load()
+	info, _ := s.Snapshots.Latest()
+	if info.Position.Term > meta.Term {
+		return fmt.Errorf("%w: snapshot of term %d, but the current term is %d", wal.ErrCorrupt, info.Position.Term, meta.Term)
+	}
+	s.Log, s.Recovery, err = wal.OpenLog(fs, wal.LogOptions{
+		Dir: path.Join(opts.Dir, logDir), QuarantineDir: path.Join(opts.Dir, quarantineDir),
+		Snapshot: info.Position, Term: meta.Term, SegmentBytes: opts.SegmentBytes, Sync: opts.Sync,
+	})
+	if err != nil {
+		return err
+	}
+
+	b := s.Log.Bounds()
+	s.Restored = raft.Restored{
+		Meta: meta, SnapshotIndex: info.Position.Index, SnapshotTerm: info.Position.Term,
+		PrevIndex: b.Prev.Index, PrevTerm: b.Prev.Term,
+	}
+	if b.Last.Index > b.Prev.Index {
+		s.Restored.Entries, err = s.Log.Entries(b.Prev.Index+1, b.Last.Index)
+	}
+	return err
+}
+
+// initialize creates a node, or finishes an initialization that was interrupted.
+// It first makes sure that there is nothing else in the directory.
+func (s *Storage) initialize(fs vfs.FS, opts StorageOptions, names []string) error {
+	hasMeta := false
+	for _, name := range names {
+		full := path.Join(opts.Dir, name)
+		switch {
+		case name == lockName || strings.HasSuffix(name, ".tmp"):
+		case name == metaName:
+			hasMeta = true
+		case slices.Contains(opts.subdirs(), full):
+			inside, err := fs.List(full)
+			if err != nil {
+				return err
+			}
+			if len(inside) > 0 {
+				return fmt.Errorf("%w: no identity file, but %s is not empty", wal.ErrCorrupt, name)
+			}
+		default:
+			return fmt.Errorf("%w: no identity file, but found %s", wal.ErrCorrupt, name)
+		}
+	}
+	// Look at the metadata before anything is changed. OpenMeta also tidies up.
+	if hasMeta {
+		m, err := wal.OpenMeta(fs, opts.Dir, opts.Sync)
+		if err != nil {
+			return err
+		}
+		if m.Load() != (raft.Meta{}) {
+			return fmt.Errorf("%w: no identity file, but the metadata is in use", wal.ErrCorrupt)
+		}
+		s.Meta = m
+	}
+	if opts.Init == InitNever {
+		return ErrNotInitialized
+	}
+	if err := removeTemps(fs, opts, opts.Dir); err != nil {
+		return err
+	}
+	for _, dir := range opts.subdirs() {
+		if err := fs.MkdirAll(dir); err != nil {
+			return err
+		}
+	}
+	if err := opts.syncDir(fs, opts.Dir); err != nil {
+		return err
+	}
+	if s.Meta == nil {
+		var err error
+		if s.Meta, err = wal.CreateMeta(fs, opts.Dir, opts.Sync); err != nil {
+			return err
+		}
+	}
+	if err := writeIdentity(fs, opts); err != nil {
+		return fmt.Errorf("write identity: %w", err)
+	}
+	s.Initialized = true
+	return nil
+}
+
+func removeTemps(fs vfs.FS, opts StorageOptions, dir string) error {
+	names, err := fs.List(dir)
+	if err != nil {
+		return err
+	}
+	removed := false
+	for _, name := range names {
+		if strings.HasSuffix(name, ".tmp") {
+			if err = fs.Remove(path.Join(dir, name)); err != nil {
+				return err
+			}
+			removed = true
+		}
+	}
+	if !removed {
+		return nil
+	}
+	return opts.syncDir(fs, dir)
+}
+
+// release closes whatever an attempt to open has taken so far.
+func (s *Storage) release() error {
+	var err error
+	if s.Log != nil {
+		err = errors.Join(err, s.Log.Close())
+	}
+	if s.Snapshots != nil {
+		err = errors.Join(err, s.Snapshots.Close())
+	}
+	return errors.Join(err, s.Lock.Close())
 }
 
 // Close closes the log and the snapshot store and releases the lock. It returns
 // the first error but always tries all three.
 func (s *Storage) Close() error {
-	return errors.Join(s.Log.Close(), s.Snapshots.Close(), s.Lock.Close())
+	return s.release()
 }

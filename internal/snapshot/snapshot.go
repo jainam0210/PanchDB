@@ -35,8 +35,6 @@ var (
 	ErrOutdated = errors.New("snapshot: a newer snapshot is current")
 	// ErrTooLarge means that a transfer exceeds the size limit.
 	ErrTooLarge = errors.New("snapshot: too large")
-	// ErrNotImplemented marks the parts that the storage lane still has to add.
-	ErrNotImplemented = errors.New("snapshot: not implemented yet")
 )
 
 // Info describes a stored snapshot.

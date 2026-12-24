@@ -1,0 +1,40 @@
+clean suite passed
+01  caught  Commit an older-term entry by counting replicas
+    by TestFigure8; random seeds alone: seed 46 (storm): recv 3->1 raft.VoteResponse seq=52: node 1: leader completeness: missing committed index 39 in term 9
+02  caught  Skip the candidate log freshness check
+    by TestStaleCandidate; random seeds alone: seed 1 (mixed): recv 5->3 raft.VoteResponse seq=36: node 3: leader completeness: missing committed index 45 in term 4
+03  caught  Reply to a vote before syncing
+    by TestVoteSyncCuts/file; random seeds alone: seed 1 (mixed): revive: node 1: node: open storage: wal: corrupt
+04  caught  Skip the log fsync
+    by TestAppendSyncBeforeReply; random seeds alone: seed 1 (mixed): revive: node 5: node: open storage: scan data/wal/00000000000000000005-00000000000000000069.seg: wal: corrupt: discontinuous segment
+05  caught  Truncate on any overlapping append
+    by TestDelayedShorterAppend; random seeds alone: seed 81 (mixed): recv 1->2 raft.VoteResponse seq=5: node 2: acknowledged write missing at 41 term 3
+06  caught  Use local log end to bound follower commit
+    by TestDelayedShorterAppend; random seeds alone: seed 2 (storm): recv 2->3 raft.AppendRequest seq=23: node 3: state-machine safety: conflicting applied prefix through 9
+07  caught  Count duplicate votes
+    by TestDuplicateVote; random seeds alone: seed 293 (mixed): recv 2->4 raft.VoteResponse seq=6: node 4: election safety: term 1 leaders 5 and 4
+08  caught  Serve a read without a quorum round
+    by TestIsolatedLeaderRead; random seeds alone: seed 23 (storm): client history non-linearizable
+09  caught  Let an already-sent round confirm a read
+    by TestReadNeedsFreshRound; random seeds alone: seed 2 (storm): client history non-linearizable
+10  caught  Serve a read before the no-op commits
+    by TestReadWaitsForNoOp; random seeds alone: seed 27 (storm): client history non-linearizable
+11  caught  Let a stale failure lower nextIndex
+    by TestDelayedAppendFailure; random seeds alone: seed 2 (storm): recv 1->2 raft.AppendResponse seq=11: node 2: leader progress: next 6 for node 1, which matches through 14
+12  caught  Omit sessions from the snapshot
+    by TestSnapshotSessionRetry; random seeds alone: seed 1 (mixed): recv 1->2 raft.AppendRequest seq=162: node 2: state-machine safety: different images at 76
+13  caught  Compact before the snapshot is durable
+    by TestPowerLossAtEveryCall; random seeds alone: seed 1 (mixed): revive: node 5: node: open storage: verify newest snapshot: snapshot: corrupt
+14  caught  Omit the directory fsync after a metadata or segment rename
+    by TestVoteSyncCuts/directory; random seeds alone: seed 1 (mixed): revive: node 4: node: open storage: wal: corrupt: entry 27 of term 2, but the current term is 1
+14a caught  Omit the directory fsync after a snapshot rename
+    by TestPowerLossAtEveryCall; random seeds alone: seed 6 (storm): revive: node 2: node: open storage: wal: corrupt: gap after snapshot
+14b caught  Omit the directory fsync after a segment is created
+    by TestAppendSyncCuts/directory; random seeds alone: seed 1 (mixed): revive: node 5: node: open storage: wal: corrupt: gap after snapshot
+15  caught  Count the leader before its own sync
+    by TestLeaderWaitsForPersisted; random seeds alone: not caught in seeds 1 to 5000
+16  caught  Compare CAS before proposing
+    by TestCASAtApply; random seeds alone: seed 1 (mixed): recv 4->3 raft.AppendRequest seq=85: node 3: state-machine safety: different images at 13
+17  caught  Ignore the echoed request term in replies to a leader
+    by TestOldTermReplies; random seeds alone: seed 971 (storm): client history non-linearizable
+all 19 mutants caught by their named detectors

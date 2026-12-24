@@ -7,7 +7,9 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
 	"math/rand/v2"
+	"slices"
 	"strings"
 
 	"github.com/jainam0210/PanchDB/internal/kv"
@@ -23,7 +25,9 @@ type backend interface {
 	view() (view, error)
 	encode(kv.Command) ([]byte, error)
 	get([]byte) ([]byte, bool)
-	takeSnapshot() (raft.Event, error)
+	scan(prefix, after []byte, limit int) ([]kv.KeyValue, bool)
+	image() kv.Image
+	save(kv.Image) (raft.Event, error)
 	raw(raft.SnapshotRequest) ([]byte, error)
 	receiveSnapshot(id, uint64, raft.SnapshotRequest, []byte) (raft.Event, error)
 }
@@ -59,6 +63,11 @@ type member struct {
 	failed      bool
 	initialized bool
 	fault       vfs.Injector
+	// A stalled node gets nothing until it resumes. Then the driver gets all
+	// that arrived as one batch, with the missed ticks collapsed into one.
+	stalled bool
+	ticked  bool
+	inbox   []raft.Event
 }
 type cluster struct {
 	seed        uint64
@@ -74,11 +83,41 @@ type cluster struct {
 	calls       map[uint64]*rpc
 	token       uint64
 	clients     workload
+	actors      *actors
 	safety      checker
+	settings    settings
+	totals      totals
+	// cut is false until the current partition has dropped a message.
+	cut bool
+}
+
+// settings vary per seed in the fault schedule.
+type settings struct {
+	segment int64
+	tail    uint64
+	batch   int
+	// Noise on the links while it is on: chances in percent, and the longest
+	// delay.
+	drop, double, delay int
+	// Chance in percent that a message, or a second copy of it, arrives much
+	// later, and the longest such delay.
+	late, latest int
+}
+
+// totals count what happened, not what was scheduled.
+type totals struct {
+	Events, Elections, Partitions                         int
+	PowerLosses, ProcessCrashes, DiskErrors               int
+	Restarts, TornTails, Truncations, Snapshots, Installs int
+	Batches, Reads, FailedReads, Writes, Retried          int
+	// Returns counts elections won by a node that had led before, with another
+	// leader in between. LateReplies counts replies to a request of an earlier
+	// term that reached a node which leads again.
+	Returns, LateReplies int
 }
 
 func newCluster(seed uint64, count int, open factory) *cluster {
-	c := &cluster{seed: seed, rng: rand.New(rand.NewPCG(seed, 1)), open: open, blocked: make(map[[2]id]bool), calls: make(map[uint64]*rpc)}
+	c := &cluster{settings: settings{segment: 1024, batch: 16, drop: 20, double: 10, delay: 45}, seed: seed, rng: rand.New(rand.NewPCG(seed, 1)), open: open, blocked: make(map[[2]id]bool), calls: make(map[uint64]*rpc), safety: checker{members: count}}
 	c.log("seed=%d members=%d", seed, count)
 	for i := range count {
 		m := &member{id: id(i + 1), fs: vfs.NewMemory(), tick: 10}
@@ -110,6 +149,7 @@ func (c *cluster) until(end int, done func() bool) error {
 	for len(c.events) > 0 && c.events[0].at <= end {
 		e := heap.Pop(&c.events).(event)
 		c.now = e.at
+		c.totals.Events++
 		c.log("#%d %s", e.order, e.label)
 		if err := e.run(); err != nil {
 			return fmt.Errorf("%s: %w", e.label, err)
@@ -131,7 +171,7 @@ func (c *cluster) start(m *member, keep bool) error {
 	if m.live != nil {
 		return fmt.Errorf("restart of live node %d", m.id)
 	}
-	opts := node.StorageOptions{Dir: "data", ClusterID: "sim", NodeID: m.id, SegmentBytes: 1024, MaxSnapshotBytes: 64 << 20}
+	opts := node.StorageOptions{Dir: "data", ClusterID: "sim", NodeID: m.id, SegmentBytes: c.settings.segment, MaxSnapshotBytes: 64 << 20}
 	if m.run == 0 {
 		opts.Init = node.InitNew
 	} else {
@@ -141,8 +181,10 @@ func (c *cluster) start(m *member, keep bool) error {
 			opts.Init = node.InitIfEmpty
 		}
 		if keep {
+			c.totals.ProcessCrashes++
 			m.fs, err = m.fs.RestartKeepAll()
 		} else {
+			c.totals.PowerLosses++
 			m.fs, err = m.fs.Restart(c.rng)
 		}
 		if err != nil {
@@ -158,11 +200,12 @@ func (c *cluster) start(m *member, keep bool) error {
 		}
 		if f == vfs.FaultError {
 			m.failed = true
+			c.totals.DiskErrors++
 		}
 		c.log("fs %d/%d #%d kind=%d %s %s len=%d fault=%d", m.id, m.run, op.N, op.Kind, op.Name, op.NewName, op.Len, f)
 		return f
 	})
-	cfg := raft.Config{ID: m.id, ElectionTicksMin: 10, ElectionTicksMax: 20, HeartbeatTicks: 2, MaxBatchBytes: 1 << 20, MaxBatchEntries: 16, MaxPendingReads: 64, Rand: rand.New(rand.NewPCG(c.rng.Uint64(), uint64(m.id)))}
+	cfg := raft.Config{ID: m.id, ElectionTicksMin: 10, ElectionTicksMax: 20, HeartbeatTicks: 2, MaxBatchBytes: 1 << 20, MaxBatchEntries: c.settings.batch, MaxPendingReads: 64, SnapshotTail: c.settings.tail, Rand: rand.New(rand.NewPCG(c.rng.Uint64(), uint64(m.id)))}
 	for _, p := range c.nodes {
 		if p != m {
 			cfg.Peers = append(cfg.Peers, p.id)
@@ -174,6 +217,12 @@ func (c *cluster) start(m *member, keep bool) error {
 		return c.failure(m, err)
 	}
 	m.initialized = true
+	if m.run > 1 {
+		c.totals.Restarts++
+	}
+	if n, ok := m.live.(*simNode); ok && n.storage.Recovery.TornFile != "" {
+		c.totals.TornTails++
+	}
 	if err = c.observe(m); err != nil {
 		return err
 	}
@@ -186,7 +235,7 @@ func (c *cluster) tick(m *member, run uint64) {
 			return nil
 		}
 		c.tick(m, run)
-		return c.step(m, raft.Tick{})
+		return c.deliver(m, raft.Tick{})
 	})
 }
 func (c *cluster) stop(m *member) {
@@ -194,7 +243,9 @@ func (c *cluster) stop(m *member) {
 	m.fs.Crash()
 	m.live = nil
 	m.state = view{}
+	m.stalled, m.ticked, m.inbox = false, false, nil
 	c.clients.cancel(m)
+	c.actors.cancel(m)
 }
 func (c *cluster) failure(m *member, err error) error {
 	if !m.fs.Crashed() && !m.failed {
@@ -211,13 +262,18 @@ func (c *cluster) observe(m *member) error {
 	v.run = m.run
 	m.state = v
 	c.log("state %d/%d %s term=%d vote=%d end=%d/%d commit=%d applied=%d snap=%d image=%x", m.id, m.run, v.Role, v.Meta.Term, v.Meta.VotedFor, v.LastIndex, v.LastTerm, v.CommitIndex, v.applied, v.SnapshotIndex, v.image)
+	// Check now and not only after the event, which may contain more steps. The
+	// history then misses only what happened inside one driver batch.
+	if err := c.safety.observe(v, c.clients.acks); err != nil {
+		return fmt.Errorf("node %d: %w", m.id, err)
+	}
 	return nil
 }
 func (c *cluster) step(m *member, events ...raft.Event) error {
 	if m.live == nil {
 		return nil
 	}
-	prior := m.state.applied
+	before := m.state
 	out, applied, err := m.live.process(events...)
 	if err != nil {
 		failure := c.failure(m, err)
@@ -235,10 +291,21 @@ func (c *cluster) step(m *member, events ...raft.Event) error {
 	if err = c.observe(m); err != nil {
 		return err
 	}
-	if err = c.safety.verifyApply(m.state, prior, out.Apply); err != nil {
+	if err = c.safety.verifyApply(m.state, before.applied, out.Apply); err != nil {
 		return err
 	}
+	if n := len(before.log); n > 0 && !holds(m.state, before.log[n-1]) {
+		c.totals.Truncations++
+	}
+	for _, item := range out.Apply {
+		if item.Restore != nil {
+			c.totals.Installs++
+		}
+	}
 	if err = c.clients.finish(c, m, out, applied); err != nil {
+		return err
+	}
+	if err = c.actors.finish(c, m, out, applied); err != nil {
 		return err
 	}
 	for _, s := range out.Send {
@@ -251,18 +318,99 @@ func (c *cluster) step(m *member, events ...raft.Event) error {
 	}
 	return nil
 }
+
+// deliver hands events to a node, or keeps them while it is stalled.
+func (c *cluster) deliver(m *member, events ...raft.Event) error {
+	if !m.stalled {
+		return c.step(m, events...)
+	}
+	for _, ev := range events {
+		if _, ok := ev.(raft.Tick); ok {
+			m.ticked = true
+		} else {
+			m.inbox = append(m.inbox, ev)
+		}
+	}
+	return nil
+}
+func (c *cluster) resume(m *member) error {
+	if !m.stalled {
+		return nil
+	}
+	events := m.inbox
+	if m.ticked {
+		events = append(events, raft.Tick{})
+	}
+	m.stalled, m.ticked, m.inbox = false, false, nil
+	if len(events) == 0 {
+		return nil
+	}
+	if len(events) > 1 {
+		c.totals.Batches++
+	}
+	if err := c.step(m, events...); err != nil {
+		return err
+	}
+	for _, ev := range events {
+		if r, ok := ev.(raft.Recv); ok && r.Call != 0 {
+			if err := c.answered(m, r.Call); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// answered checks that the core answered a request in the same Step.
+func (c *cluster) answered(m *member, call uint64) error {
+	if _, pending := c.calls[call]; !pending {
+		return nil
+	}
+	delete(c.calls, call)
+	if m.live != nil {
+		return fmt.Errorf("request %d unanswered", call)
+	}
+	return nil
+}
+
+// holds reports whether the log still has an entry, or a snapshot replaced it.
+func holds(v view, e raft.Entry) bool {
+	if e.Index <= v.prev.Index {
+		return true
+	}
+	i := e.Index - v.prev.Index - 1
+	return i < uint64(len(v.log)) && v.log[i].Term == e.Term
+}
+
 func (c *cluster) snapshot(m *member) error {
 	if m.live == nil || m.state.applied == 0 {
 		return nil
 	}
-	ev, err := m.live.takeSnapshot()
+	return c.saveSnapshot(m, m.live.image(), 0)
+}
+
+// saveSnapshot stores an image that may be older than the state. The core hears
+// about it after the delay, as if a worker had written it.
+func (c *cluster) saveSnapshot(m *member, img kv.Image, delay int) error {
+	ev, err := m.live.save(img)
 	if err != nil {
 		return c.failure(m, err)
 	}
 	if ev == nil {
 		return nil
 	}
-	return c.step(m, ev)
+	c.totals.Snapshots++
+	if delay == 0 {
+		return c.step(m, ev)
+	}
+	run := m.run
+	c.after(delay, fmt.Sprintf("snapshot taken %d/%d", m.id, run), func() error {
+		if m.run != run || m.live == nil {
+			return nil
+		}
+		return c.deliver(m, ev)
+	})
+	return nil
 }
 
 type rpc struct {
@@ -283,8 +431,20 @@ func (c *cluster) isolate(i id, oneWay bool) {
 		}
 	}
 }
+
+// drops counts a partition once it has stopped a message.
+func (c *cluster) drops(from, to id) bool {
+	if !c.blocked[[2]id{from, to}] {
+		return false
+	}
+	if !c.cut {
+		c.cut = true
+		c.totals.Partitions++
+	}
+	return true
+}
 func (c *cluster) delays(from, to id, msg raft.Message) []int {
-	if c.blocked[[2]id{from, to}] {
+	if c.drops(from, to) {
 		return nil
 	}
 	if c.route != nil {
@@ -293,13 +453,21 @@ func (c *cluster) delays(from, to id, msg raft.Message) []int {
 	if !c.noisy {
 		return []int{1 + c.rng.IntN(3)}
 	}
-	switch c.rng.IntN(10) {
-	case 0, 1:
+	n := c.settings
+	if n.late > 0 && c.rng.IntN(100) < n.late {
+		late := 100 + c.rng.IntN(n.latest)
+		if c.rng.IntN(3) == 0 {
+			return []int{late}
+		}
+		return []int{1 + c.rng.IntN(n.delay), late}
+	}
+	switch draw := c.rng.IntN(100); {
+	case draw < n.drop:
 		return nil
-	case 2:
-		return []int{1, 5 + c.rng.IntN(90)}
+	case draw < n.drop+n.double:
+		return []int{1, 5 + c.rng.IntN(2*n.delay)}
 	default:
-		return []int{1 + c.rng.IntN(45)}
+		return []int{1 + c.rng.IntN(n.delay)}
 	}
 }
 func (c *cluster) send(m *member, s raft.Send) error {
@@ -314,7 +482,7 @@ func (c *cluster) send(m *member, s raft.Send) error {
 			if call.replied || m.live == nil || m.run != call.run {
 				return nil
 			}
-			return c.step(m, raft.SendFailed{To: s.To, Seq: call.seq})
+			return c.deliver(m, raft.SendFailed{To: s.To, Seq: call.seq})
 		})
 		if req, ok := s.Msg.(raft.SnapshotRequest); ok {
 			var err error
@@ -338,7 +506,7 @@ func (c *cluster) send(m *member, s raft.Send) error {
 	for _, delay := range delays {
 		c.after(delay, fmt.Sprintf("recv %d->%d %T seq=%d", m.id, s.To, s.Msg, call.seq), func() error {
 			dest := c.node(s.To)
-			if dest.live == nil || c.blocked[[2]id{m.id, s.To}] {
+			if dest.live == nil || c.drops(m.id, s.To) {
 				return nil
 			}
 			recv := raft.Recv{From: m.id, Msg: s.Msg}
@@ -347,7 +515,10 @@ func (c *cluster) send(m *member, s raft.Send) error {
 					return nil
 				}
 				call.replied = true
-				return c.step(dest, recv)
+				if dest.state.Role == raft.Leader && ownTerm(s.Msg) == dest.state.Meta.Term && requestTerm(s.Msg) < dest.state.Meta.Term && requestTerm(s.Msg) != 0 {
+					c.totals.LateReplies++
+				}
+				return c.deliver(dest, recv)
 			}
 			c.token++
 			recv.Call = c.token
@@ -360,17 +531,48 @@ func (c *cluster) send(m *member, s raft.Send) error {
 				}
 			}
 			c.calls[recv.Call] = call
-			if err := c.step(dest, event); err != nil {
+			if err := c.deliver(dest, event); err != nil || dest.stalled {
 				return err
 			}
-			if _, pending := c.calls[recv.Call]; pending {
-				delete(c.calls, recv.Call)
-				if dest.live != nil {
-					return fmt.Errorf("request %d unanswered", recv.Call)
-				}
-			}
-			return nil
+			return c.answered(dest, recv.Call)
 		})
 	}
 	return nil
+}
+
+// requestTerm is the term that a reply to a leader's request echoes, or 0.
+func requestTerm(msg raft.Message) uint64 {
+	switch m := msg.(type) {
+	case raft.AppendResponse:
+		return m.RequestTerm
+	case raft.SnapshotResponse:
+		return m.RequestTerm
+	}
+	return 0
+}
+
+func ownTerm(msg raft.Message) uint64 {
+	switch m := msg.(type) {
+	case raft.AppendResponse:
+		return m.Term
+	case raft.SnapshotResponse:
+		return m.Term
+	}
+	return 0
+}
+
+// returns counts how often a node won an election after somebody else had led
+// since its last time in office.
+func (k *checker) returns() int {
+	n := 0
+	var last id
+	led := map[id]bool{}
+	for _, term := range slices.Sorted(maps.Keys(k.elected)) {
+		l := k.elected[term].ID
+		if led[l] && l != last {
+			n++
+		}
+		led[l], last = true, l
+	}
+	return n
 }

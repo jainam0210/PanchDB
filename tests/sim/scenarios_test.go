@@ -1,7 +1,6 @@
 package sim
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -38,11 +37,7 @@ func history(t *testing.T, term uint64, logs ...[]raft.Entry) *cluster {
 		return boot(fs, cfg, opts)
 	})
 	track(t, c)
-	err := c.until(0, nil)
-	if errors.Is(err, node.ErrNotImplemented) {
-		t.Skip("seed=73 needs merged storage, driver, Raft and KV (Step 1 stubs)")
-	}
-	require(t, err)
+	require(t, c.until(0, nil))
 	return c
 }
 func campaign(candidate id, from id, msg raft.Message) bool {
@@ -206,6 +201,18 @@ func TestSplitVote(t *testing.T) {
 		}
 		return []int{1}
 	}
+	// With PreVote, a node that loses the race learns the new term before it can
+	// ask for real votes. So both timeouts must expire at the same moment.
+	for _, i := range []id{1, 2} {
+		act(t, c, fmt.Sprintf("election timeout %d", i), func() error {
+			for m := c.node(i); m.state.Role != raft.PreCandidate; {
+				if err := c.step(m, raft.Tick{}); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
 	require(t, c.until(1500, func() bool {
 		a, b := c.node(1).state, c.node(2).state
 		return a.Role == raft.Candidate && b.Role == raft.Candidate && a.Meta.Term == b.Meta.Term && c.node(3).state.Meta.VotedFor == 1 && c.node(4).state.Meta.VotedFor == 2
@@ -332,14 +339,16 @@ func TestDelayedAppendFailure(t *testing.T) {
 }
 func TestDelayedShorterAppend(t *testing.T) {
 	c := real(t, 104, 3)
-	for _, n := range []int{3, 1} {
+	// The one of two entries overlaps the uncommitted part of the log. The one of
+	// a single entry repeats only what is committed.
+	for _, n := range []int{3, 2, 1} {
 		a := raft.AppendRequest{Seq: uint64(n), Term: 2, Entries: entries(2, 2, 2)[:n], LeaderCommit: 1}
 		if !probe(t, c, 1, 2, a).(raft.AppendResponse).Success {
 			t.Fatal("append rejected")
 		}
-	}
-	if c.node(2).state.LastIndex != 3 {
-		t.Fatal("shorter append truncated matching suffix")
+		if c.node(2).state.LastIndex != 3 {
+			t.Fatalf("append of %d entries truncated the matching suffix", n)
+		}
 	}
 	// A heartbeat cannot commit an unverified tail.
 	if !probe(t, c, 3, 2, raft.AppendRequest{Term: 3, Seq: 4, PrevLogIndex: 1, PrevLogTerm: 2, LeaderCommit: 3}).(raft.AppendResponse).Success {
@@ -432,11 +441,7 @@ func TestPowerLossAtEveryCall(t *testing.T) {
 			}
 			return vfs.FaultNone
 		}
-		err := c.until(0, nil)
-		if errors.Is(err, node.ErrNotImplemented) {
-			t.Skip("seed=109 crash sweep requires merged OpenStorage, driver, Raft and KV")
-		}
-		require(t, err)
+		require(t, c.until(0, nil))
 		if m.live != nil {
 			require(t, c.until(1000, func() bool { return m.live == nil || c.converged() }))
 		}
@@ -514,6 +519,70 @@ func TestReadNeedsFreshRound(t *testing.T) {
 		})
 	}
 }
+
+// A request of an earlier term can reach a peer after the same node has won a
+// later term. The peer refuses it with the current term and echoes a read round
+// of the old one. That refusal is no evidence that anyone follows the leader now,
+// so it must not confirm a read (SPEC section 5.4).
+func TestOldTermReplies(t *testing.T) {
+	c := real(t, 119, 3)
+	require(t, c.until(1500, c.converged))
+	l := c.leader()
+	peer, other := c.node(l.id%3+1), c.node((l.id+1)%3+1)
+	var held raft.Message
+	c.route = func(from, to id, msg raft.Message) []int {
+		if a, ok := msg.(raft.AppendRequest); ok && from == l.id && to == peer.id && a.ReadRound >= 3 && held == nil {
+			held = a
+			return nil // lost for now
+		}
+		return []int{1}
+	}
+	for i := range 4 {
+		submitRead(t, c, l)
+		require(t, c.until(c.now+100, func() bool { return c.clients.reads == i+1 }))
+	}
+	if held == nil {
+		t.Fatal("no request of a late round to hold back")
+	}
+	// Depose the leader with a later term and let it win again.
+	old := l.state.Meta.Term
+	probe(t, c, other.id, l.id, raft.VoteRequest{Term: old + 1, Seq: 900})
+	if l.state.Role == raft.Leader {
+		t.Fatal("still leader")
+	}
+	c.route = electOnly(l.id)
+	require(t, c.until(c.now+2500, func() bool { return c.leader() == l && c.converged() }))
+
+	// Nothing that it sends now arrives. Only the old request does.
+	refused := false
+	c.route = func(from, _ id, msg raft.Message) []int {
+		if from == l.id && msg.IsRequest() {
+			return nil
+		}
+		if a, ok := msg.(raft.AppendResponse); ok && a.RequestTerm == old && a.Term == l.state.Meta.Term {
+			refused = true
+		}
+		return []int{1}
+	}
+	submitRead(t, c, l)
+	act(t, c, "late request of the earlier term", func() error {
+		c.token++
+		c.calls[c.token] = &rpc{origin: l, run: l.run, to: peer.id, seq: held.Sequence()}
+		return c.step(peer, raft.Recv{From: l.id, Call: c.token, Msg: held})
+	})
+	require(t, c.until(c.now+400, nil))
+	if !refused {
+		t.Fatal("the peer did not refuse the old request with the current term")
+	}
+	if c.clients.reads != 4 {
+		t.Fatal("a refusal of an earlier term confirmed a read")
+	}
+	if l.state.Role == raft.Leader {
+		t.Fatal("isolated leader did not step down")
+	}
+	require(t, c.heal(3000))
+}
+
 func TestReadWaitsForNoOp(t *testing.T) {
 	c := real(t, 111, 3)
 	c.route = func(from, _ id, msg raft.Message) []int {
