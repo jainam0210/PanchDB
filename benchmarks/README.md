@@ -1,4 +1,39 @@
-# Benchmarks
+# Reproducing the experiments
 
-Not implemented yet. Raw results will go to `results/`, with the commit, environment
-and command of each run. There are no results so far.
+**All nodes share one laptop, one SSD and no real network.** These experiments measure a local system, including competition between clients and servers for CPU and disk. No results are published here.
+
+From the repository root use the native prerequisites in [deployments](../deployments/README.md). Stop existing test clusters and monitoring first. The suites launch isolated temporary native clusters under .data, reuse the local ports and stop their own processes on exit. Use a clean checkout and retain the manifest with the raw files. Record the host CPU, SSD, OS, power settings and background load alongside any report. No comparison should be made from a failed or partial run.
+
+```sh
+make ops-test
+make bench
+make bench EXPERIMENT=failover
+make bench EXPERIMENT=all
+make plots RUN=benchmarks/results/REPLACE_WITH_RUN_DIRECTORY
+```
+
+The default experiment is matrix. The full suite includes etcd and needs the etcd 3.6.5 executable on PATH. The pinned client lives in its own module. Go builds it with `make bench-etcd`. The suite records the server version. The two databases run sequentially on the same host with three local members, default durable etcd writes, PanchDB sync always and default linearizable reads. Both use benchmarks/load with identical trial seeds, values, clients and timing. etcd uses loopback client ports 2301–2303 and peer ports 2401–2403. Automatic MVCC compaction retains 10000 revisions. Consider differences in MVCC history, sessions, retries, batching, compaction and shared disk pressure when explaining observed distributions.
+
+| EXPERIMENT | Protocol |
+|---|---|
+| matrix | Three trials per point. All four mixes at 1, 4, 16, 64 clients and 100, 1024, 16384 bytes on three nodes. One and five nodes use all mixes at 1 and 16 clients with 1024 bytes. |
+| sync | Restart fresh clusters with always and never. Never is unsafe outside disposable benchmarks. |
+| reads | Read-only with linearizable, log and stale. Stale can return an older prefix. |
+| delay | Add 0, 5 or 25 ms per directed link using the peer fault wrapper. Clear faults on exit. |
+| group | Vary concurrency and sample leader frame entry sum and count before and after the measured load. Warmup has a separate file. |
+| failover | Kill the current leader during active writes, wait for a new leader, restart and await catch-up, repeated 20 times. Use the kill request timestamp as origin. Detection is the first observed failed Status on the victim. Election is the first observed higher-term majority leader. First write is completion of the first successful write invoked after the kill request. Polls include process and CLI overhead. The trace also captures calls spanning the kill and uncertainty through the end of the window. |
+| recovery | Populate matching WAL sizes by writing fixed counts of 4096-byte values with high automatic snapshot thresholds. Crash and restart a follower with or without a manual snapshot. Record actual WAL bytes, recovery duration and time to catch up. |
+| compaction | Record follower WAL bytes and allocated file bytes before and after verified snapshots across the same populations. Small logs may retain every segment. |
+| etcd | Run each mix with 16 clients and 1024-byte values on each database. |
+
+## Single run
+
+```sh
+make build
+bin/panchbench --endpoints 127.0.0.1:8001,127.0.0.1:8002,127.0.0.1:8003 \
+  --workload 95/5 --clients 16 --size 1024 --seed 1 --warmup 2s --duration 10s
+```
+
+Use only a disposable keyspace. The generator overwrites keys in its prefix. The four workloads are read-only, write-only, 95/5 and 50/50, with reads first. The generator preloads the read set, discards warmup calls and runs one sequential stream per worker. Keys are uniform and each stream has a fixed seed. Scheduling changes how many calls fit in the window. Each operation includes retries, and a client retires its session on ambiguity. Calls admitted before the deadline drain before the run ends. A nonzero --count caps admissions and fails if the target is missed. Fixed-count population runs omit warmup. Use --trace for a JSONL stream of timestamped outcomes.
+
+Raw JSON under benchmarks/results includes the command, revision, host, runtime, configuration, elapsed nanoseconds, outcome counts and sparse microsecond histograms split by operation and outcome. Durations in Config are nanoseconds. Successful calls per elapsed second include drain time. SVG plots use nearest-rank percentiles over successful calls and show failed and uncertain counts separately. Each bar names its raw input. Report the variation between trials, check the failure and uncertainty distributions and state the single-machine limitation with every report. The plotting command reads an experiment directory containing manifest.json. It never contacts the cluster.

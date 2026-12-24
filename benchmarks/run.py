@@ -1,0 +1,267 @@
+"""Run SPEC 15 on isolated native clusters, writing raw observations only."""
+import argparse
+import itertools
+import json
+import platform
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from cluster import Cluster, ROOT, endpoint, fetch, require, wait_for
+
+LIMIT = "All nodes share one laptop, one SSD and no real network."
+CLIENTS = [1, 4, 16, 64]
+MIXES = ["read-only", "write-only", "95/5", "50/50"]
+SIZES = [100, 1024, 16384]
+TRIALS = range(1, 4)
+EXPERIMENTS = ("matrix", "sync", "reads", "delay", "group", "failover",
+               "recovery", "compaction", "etcd")
+
+
+def matrix():
+    for n in (1, 3, 5):
+        for mix, clients, size, trial in itertools.product(MIXES, CLIENTS, SIZES, TRIALS):
+            if n == 3 or (clients in (1, 16) and size == 1024):
+                yield n, mix, clients, size, trial
+
+
+@contextmanager
+def fresh(n=3, **settings):
+    # Never attach a fault or kill to a cluster started outside the suite.
+    for i in range(1, n+1):
+        for base in (7000, 8000, 9000):
+            with socket.socket() as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.bind(("127.0.0.1", base+i))
+    with tempfile.TemporaryDirectory(dir=ROOT/".data") as d:
+        c = Cluster(n, directory=Path(d), cluster=f"bench-{Path(d).name}", **settings)
+        try:
+            c.up()
+            views = c.status()
+            require(len(views) == n, "missing status before experiment")
+            for s in views.values():
+                require(s["clusterId"] == c.settings["cluster"], "wrong cluster")
+                require(s["syncMode"] == settings.get("sync", "always"), "wrong sync mode")
+            yield c
+        finally:
+            c.down()
+
+
+def metric(i, name):
+    for line in fetch(f"http://127.0.0.1:900{i}/metrics").decode().splitlines():
+        if line.startswith("panchdb_" + name + " "):
+            return float(line.split()[1])
+    raise RuntimeError("missing metric " + name)
+
+
+def applied(c, index):
+    def ready():
+        status = c.status()
+        return len(status) == len(c.ids) and all(
+            int(s["header"].get("appliedIndex", 0)) >= index for s in status.values())
+    wait_for(f"all applied through {index}", ready, 60)
+
+
+def record(directory, name, **fields):
+    with (directory/(name+".json")).open("x") as f:
+        json.dump(fields, f, indent=2)
+
+
+def command(directory, name, c, trial, mix="write-only", clients=16, size=1024,
+            mode="linearizable", duration="10s", warmup="2s", count=0, etcd=False):
+    addresses = [f"127.0.0.1:230{i}" if etcd else endpoint(i) for i in c.ids]
+    return [str(ROOT/"bin"/("etcdbench" if etcd else "panchbench")),
+            "--endpoints", ",".join(addresses), "--trial", str(trial), "--seed", str(trial),
+            "--workload", mix, "--clients", str(clients), "--size", str(size),
+            "--consistency", mode, "--duration", duration, "--warmup", warmup,
+            "--count", str(count), "--out", str(directory/(name+".json"))]
+
+
+def run(*args, **kwargs):
+    cmd = command(*args, **kwargs)
+    subprocess.run(cmd, check=True, timeout=300, cwd=ROOT)
+    data = json.loads(Path(cmd[-1]).read_text())
+    if kwargs.get("count"):
+        require(data["Successful"] == kwargs["count"], "incomplete log population")
+    return data
+
+
+def workload_matrix(d):
+    for n, rows in itertools.groupby(matrix(), lambda row: row[0]):
+        with fresh(n) as c:
+            for _, mix, clients, size, trial in rows:
+                name = f"n{n}-{mix.replace('/', '_')}-{clients}-{size}-{trial}"
+                run(d, name, c, trial, mix, clients, size)
+
+
+def separate(d, experiment):
+    cases = {"sync": ["always", "never"], "reads": ["linearizable", "log", "stale"],
+             "delay": [0, 5, 25], "group": CLIENTS}
+    for setting, trial in itertools.product(cases[experiment], TRIALS):
+        with fresh(sync=setting if experiment == "sync" else "always") as c:
+            name = f"{experiment}-{setting}-{trial}"
+            if experiment == "reads":
+                run(d, name, c, trial, "read-only", mode=setting)
+            elif experiment == "delay":
+                try:
+                    for a, b in itertools.permutations(c.ids, 2):
+                        c.ctl("fault", "link", a, b, "--delay", f"{setting}ms")
+                    run(d, name, c, trial)
+                finally:
+                    c.ctl("fault", "clear")
+            elif experiment == "group":
+                leader = c.leader()
+                def frames():
+                    return {k: metric(leader, "frame_entries_"+k) for k in ("sum", "count")}
+                run(d, name+"-warm", c, trial, clients=setting, warmup="0s", duration="2s")
+                before = frames()
+                run(d, name, c, trial, clients=setting, warmup="0s")
+                after = frames()
+                require(c.leader() == leader and after["count"] > before["count"],
+                        "invalid frame interval")
+                record(d, name+"-frames", before=before, after=after, leader=leader)
+            else:
+                run(d, name, c, trial)
+
+
+def failover(d):
+    with fresh() as c:
+        for trial in range(1, 21):
+            name = f"kill-{trial:02}"
+            trace = d/(name+".jsonl")
+            cmd = command(d, name, c, trial, clients=4, duration="6s", warmup="1s")
+            proc = subprocess.Popen(cmd+["--trace", str(trace), "--timeout", "400ms"], cwd=ROOT)
+            try:
+                wait_for("active writes", lambda: trace.exists() and trace.stat().st_size, 10)
+                old = c.leader()
+                term = int(c.status()[old]["header"]["term"])
+                survivors = [i for i in c.ids if i != old]
+                kill = time.time_ns()
+                c.stop(old, kill=True)
+                wait_for("failed Status", lambda: old not in c.status([old]))
+                detected = time.time_ns()
+                new = c.leader(survivors, after=term)
+                elected = time.time_ns()
+                require(proc.wait(timeout=15) == 0, "failover load failed")
+                events = [json.loads(row) for row in trace.read_text().splitlines()]
+                first = min(e["EndNS"] for e in events
+                            if e["StartNS"] >= kill and e["Outcome"] == "successful")
+                require(any(e["EndNS"] <= kill and e["Outcome"] == "successful"
+                            for e in events), "no successful pre-kill write")
+                record(d, name+"-events", old=old, new=new, kill_ns=kill,
+                       detected_ns=detected, elected_ns=elected, first_write_ns=first,
+                       uncertain=sum(e["Outcome"] == "uncertain" and e["EndNS"] >= kill
+                                     for e in events))
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=10)
+            c.start(old)
+            c.leader()
+            applied(c, int(c.status()[new]["commitIndex"]))
+
+
+def storage(d, experiment):
+    recovery = experiment == "recovery"
+    for trial, count, snap in itertools.product(TRIALS, [2048, 8192, 16384],
+                                                [False, True] if recovery else [True]):
+        with fresh(threshold=10000000, log_bytes=1 << 40) as c:
+            name = f"{experiment}-{count}-snap{int(snap)}-{trial}"
+            follower = next(i for i in c.ids if i != c.leader())
+            run(d, name, c, trial, size=4096, warmup="0s", duration="180s", count=count)
+            index = int(c.status()[c.leader()]["commitIndex"])
+            applied(c, index)
+
+            def usage():
+                status = c.status([follower])[follower]
+                return dict(log=int(status["logBytes"]),
+                            snapshot=int(status.get("snapshotIndex", 0)),
+                            disk=sum(p.stat().st_blocks*512 for p in
+                                     (c.dir/f"node{follower}").rglob("*") if p.is_file()))
+            before = usage()
+            if snap:
+                c.ctl("snapshot", ids=[follower], timeout=60)
+                wait_for("durable snapshot", lambda: usage()["snapshot"] >= index)
+                if count >= 8192:
+                    wait_for("whole segment removal", lambda: usage()["log"] < before["log"])
+            after = usage()
+            observations = dict(before=before, after=after, entries=count)
+            if recovery:
+                c.stop(follower, kill=True)
+                start = time.monotonic_ns()
+                c.start(follower)
+                applied(c, index)
+                observations.update(ready_ns=time.monotonic_ns()-start,
+                                    recovery_s=metric(follower, "recovery_duration_seconds_sum"))
+            record(d, name+"-storage", **observations)
+
+
+def compare(d):
+    # Both clusters run sequentially on this machine, with fresh data.
+    for etcd in (False, True):
+        with comparison_cluster(etcd) as c:
+            for mix, trial in itertools.product(MIXES, TRIALS):
+                label = "etcd" if etcd else "panch"
+                run(d, f"{label}-{mix.replace('/', '_')}-{trial}", c, trial, mix, etcd=etcd)
+
+
+@contextmanager
+def comparison_cluster(etcd):
+    if not etcd:
+        with fresh() as c:
+            yield c
+        return
+    with tempfile.TemporaryDirectory(dir=ROOT/".data") as tmp:
+        c = Cluster(directory=Path(tmp))
+        peers = ",".join(f"e{i}=http://127.0.0.1:240{i}" for i in c.ids)
+        try:
+            for i in c.ids:
+                peer, client = f"http://127.0.0.1:240{i}", f"http://127.0.0.1:230{i}"
+                c.launch(f"e{i}", ["etcd", "--name", f"e{i}", "--data-dir", f"{tmp}/e{i}",
+                                   "--listen-peer-urls", peer, "--initial-advertise-peer-urls", peer,
+                                   "--initial-cluster", peers, "--listen-client-urls", client,
+                                   "--advertise-client-urls", client, "--auto-compaction-mode",
+                                   "revision", "--auto-compaction-retention", "10000"])
+            for i in c.ids:
+                wait_for("etcd quorum", lambda: json.loads(fetch(
+                    f"http://127.0.0.1:230{i}/health"))["health"] == "true")
+                require(c.running(f"e{i}"), "etcd exited")
+            yield c
+        finally:
+            for i in c.ids:
+                c.terminate(f"e{i}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("experiment", choices=(*EXPERIMENTS, "all"))
+    args = parser.parse_args()
+    (ROOT/".data").mkdir(exist_ok=True)
+    for exp in EXPERIMENTS if args.experiment == "all" else [args.experiment]:
+        d = ROOT/"benchmarks/results"/f"{exp}-{time.time_ns()}"
+        d.mkdir(parents=True)
+        record(d, "manifest", experiment=exp, command=sys.argv, environment=platform.uname()._asdict(),
+               commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+               revision=subprocess.check_output(["git", "describe", "--always", "--dirty",
+                                                "--abbrev=12"], text=True).strip(),
+               etcd=subprocess.check_output(["etcd", "--version"], text=True) if exp == "etcd" else None,
+               limitation=LIMIT)
+        if exp == "matrix":
+            workload_matrix(d)
+        elif exp == "failover":
+            failover(d)
+        elif exp in ("compaction", "recovery"):
+            storage(d, exp)
+        elif exp == "etcd":
+            compare(d)
+        else:
+            separate(d, exp)
+
+
+if __name__ == "__main__":
+    main()
