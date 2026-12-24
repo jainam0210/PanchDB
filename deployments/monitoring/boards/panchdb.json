@@ -1,0 +1,556 @@
+{
+  "uid": "panchdb",
+  "title": "PanchDB cluster",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "2s",
+  "time": {
+    "from": "now-5m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Raft roles \u00b7 1 is active",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "panchdb_role",
+          "legendFormat": "{{node}} {{role}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Leader and availability",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "panchdb_role{role=\"leader\"} == 1",
+          "legendFormat": "leader {{node}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "up{job=\"panchdb\"}",
+          "legendFormat": "up {{node}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Term",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "panchdb_term",
+          "legendFormat": "{{node}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Replication and application progress",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "panchdb_last_log_index",
+          "legendFormat": "{{node}} last_log",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "panchdb_commit_index",
+          "legendFormat": "{{node}} commit",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "panchdb_applied_index",
+          "legendFormat": "{{node}} applied",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Lag behind leader \u00b7 entries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "panchdb_peer_lag",
+          "legendFormat": "{{node}} \u2192 {{peer}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Client throughput",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation,result) (rate(panchdb_requests_total[15s]))",
+          "legendFormat": "{{operation}} {{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Server request latency",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(panchdb_request_duration_seconds_bucket[30s])))",
+          "legendFormat": "{{node}} p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (node, le) (rate(panchdb_request_duration_seconds_bucket[30s])))",
+          "legendFormat": "{{node}} p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(panchdb_request_duration_seconds_bucket[30s])))",
+          "legendFormat": "{{node}} p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Elections in the last minute",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(panchdb_elections_started_total[1m])",
+          "legendFormat": "{{node}} started",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "increase(panchdb_elections_won_total[1m])",
+          "legendFormat": "{{node}} won",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Fsync latency",
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(panchdb_fsync_duration_seconds_bucket[30s])))",
+          "legendFormat": "{{node}} p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (node, le) (rate(panchdb_fsync_duration_seconds_bucket[30s])))",
+          "legendFormat": "{{node}} p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(panchdb_fsync_duration_seconds_bucket[30s])))",
+          "legendFormat": "{{node}} p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "WAL and snapshot size",
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "panchdb_log_bytes",
+          "legendFormat": "{{node}} WAL",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "panchdb_snapshot_bytes",
+          "legendFormat": "{{node}} snapshot",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "CPU \u00b7 cores",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(process_cpu_seconds_total{job=\"panchdb\"}[15s])",
+          "legendFormat": "{{node}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Resident memory",
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_resident_memory_bytes{job=\"panchdb\"}",
+          "legendFormat": "{{node}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Goroutines",
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "go_goroutines{job=\"panchdb\"}",
+          "legendFormat": "{{node}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Mean group commit size \u00b7 entries",
+      "gridPos": {
+        "x": 12,
+        "y": 48,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(panchdb_frame_entries_sum[15s]) / rate(panchdb_frame_entries_count[15s])",
+          "legendFormat": "{{node}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0
+        },
+        "overrides": []
+      }
+    }
+  ]
+}
