@@ -1,0 +1,11 @@
+--- a/internal/node/node.go
++++ b/internal/node/node.go
+@@ -357,7 +357,7 @@
+ 	if o.err != nil {
+ 		return o.err
+ 	}
+-	return n.applied.wait(ctx, n.stopping, o.index)
++	return nil
+ }
+ 
+ // refuseQueued answers the requests that the loop never took.

@@ -1,0 +1,17 @@
+--- a/internal/server/kv.go
++++ b/internal/server/kv.go
+@@ -139,6 +139,14 @@
+ 	default:
+ 		return nil, s.invalid(errors.New("invalid request: an expected value or expect_absent is required"))
+ 	}
++	// The comparison happens here, against what this node has applied so far.
++	if v, found, _ := s.node.Machine().Get(c.Key); c.ExpectAbsent != found && (c.ExpectAbsent || string(v) == string(c.Expected)) {
++		c = kv.Command{Type: kv.CmdPut, Session: c.Session, Sequence: c.Sequence, Key: c.Key, Value: c.Value}
++		if _, err := s.write(ctx, c); err != nil {
++			return nil, err
++		}
++		return &pb.CompareAndSwapResponse{Header: s.headerNow(), Swapped: true}, nil
++	}
+ 	r, err := s.write(ctx, c)
+ 	if err != nil {
+ 		return nil, err

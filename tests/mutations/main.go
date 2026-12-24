@@ -21,28 +21,29 @@ import (
 	"strings"
 )
 
-type mutation struct{ ID, Rule, Coverage, Detector string }
+type mutation struct{ ID, Rule, Coverage, Package, Detector string }
 
 // SPEC section 14 lists 1 to 16. The owner added the variants of 14, and 17.
-var required = []string{"01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "14a", "14b", "15", "16", "17"}
+// 16a, 18 and 19 break the code around the core, which the simulator does not run.
+var required = []string{"01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "14a", "14b", "15", "16", "16a", "17", "18", "19"}
 
 func catalogue(r io.Reader) ([]mutation, error) {
 	rd := csv.NewReader(r)
 	rd.Comma = '\t'
-	rd.FieldsPerRecord = 4
+	rd.FieldsPerRecord = 5
 	rows, err := rd.ReadAll()
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) != len(required)+1 || strings.Join(rows[0], "\t") != "id\trule\tcoverage\texpected detector" {
+	if len(rows) != len(required)+1 || strings.Join(rows[0], "\t") != "id\trule\tcoverage\tpackage\texpected detector" {
 		return nil, fmt.Errorf("expected header and %d mutations", len(required))
 	}
 	var list []mutation
 	for i, row := range rows[1:] {
-		if row[0] != required[i] || row[1] == "" || (row[2] != "directed" && row[2] != "crash sweep") || !strings.HasPrefix(row[3], "Test") {
+		if row[0] != required[i] || row[1] == "" || (row[2] != "directed" && row[2] != "crash sweep") || row[3] == "" || !strings.HasPrefix(row[4], "Test") {
 			return nil, fmt.Errorf("invalid mutation row %d", i+1)
 		}
-		list = append(list, mutation{row[0], row[1], row[2], row[3]})
+		list = append(list, mutation{row[0], row[1], row[2], row[3], row[4]})
 	}
 	return list, nil
 }
@@ -141,8 +142,10 @@ func goTest(dir string, env []string, args ...string) (report, error) {
 	return r, nil
 }
 
-func contains(tests []string, name string) bool {
-	return slices.ContainsFunc(tests, func(test string) bool { return strings.HasSuffix(test, "/tests/sim/"+name) })
+const simulator = "tests/sim"
+
+func contains(tests []string, pkg, name string) bool {
+	return slices.ContainsFunc(tests, func(test string) bool { return strings.HasSuffix(test, "/"+pkg+"/"+name) })
 }
 
 // only is a -run pattern for one test or subtest.
@@ -165,7 +168,7 @@ func prepare(root, patch string) (dir string, err error) {
 }
 
 // baseline requires the whole suite to pass without a patch, each detector too.
-func baseline(root string, detectors []string) error {
+func baseline(root string, list []mutation) error {
 	dir, err := prepare(root, "")
 	if err != nil {
 		return err
@@ -178,23 +181,23 @@ func baseline(root string, detectors []string) error {
 	if len(r.failed) > 0 {
 		return fmt.Errorf("baseline failed: %v", r.failed)
 	}
-	for _, d := range detectors {
-		if !contains(r.passed, d) {
-			return fmt.Errorf("%s did not run", d)
+	for _, m := range list {
+		if !contains(r.passed, m.Package, m.Detector) {
+			return fmt.Errorf("%s did not run in %s", m.Detector, m.Package)
 		}
 	}
 	return nil
 }
 
 // detect runs only the named detector. It must run, and it must fail itself.
-func detect(dir, name string) error {
-	r, err := goTest(dir, nil, "-run", only(name), "./tests/sim")
+func detect(dir, pkg, name string) error {
+	r, err := goTest(dir, nil, "-run", only(name), "./"+pkg)
 	switch {
 	case err != nil:
 		return err
-	case contains(r.failed, name):
+	case contains(r.failed, pkg, name):
 		return nil
-	case contains(r.passed, name):
+	case contains(r.passed, pkg, name):
 		return fmt.Errorf("mutant survived %s", name)
 	default:
 		return fmt.Errorf("%s did not run", name)
@@ -209,7 +212,7 @@ func search(dir string, seeds int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if contains(r.passed, "TestFaults") {
+	if contains(r.passed, simulator, "TestFaults") {
 		return fmt.Sprintf("not caught in seeds 1 to %d", seeds), nil
 	}
 	m := seedFailure.FindStringSubmatch(r.output)
@@ -222,15 +225,17 @@ func search(dir string, seeds int) (string, error) {
 	return fmt.Sprintf("seed %s (%s): %s", m[1], m[2], m[3]), nil
 }
 
-func trial(root, patch, detector string, seeds int) (string, error) {
+func trial(root, patch string, m mutation, seeds int) (string, error) {
 	dir, err := prepare(root, patch)
 	if err != nil {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	err = detect(dir, detector)
+	err = detect(dir, m.Package, m.Detector)
 	random := "not searched"
-	if seeds > 0 {
+	if m.Package != simulator {
+		random = "not searched, the simulator does not run this code"
+	} else if seeds > 0 {
 		var inconclusive error
 		random, inconclusive = search(dir, seeds)
 		err = errors.Join(err, inconclusive)
@@ -249,23 +254,22 @@ func run(root string, seeds int, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	var missing, detectors []string
+	var missing []string
 	for _, m := range list {
 		if _, err = os.Stat(filepath.Join(dir, m.ID+".patch")); err != nil {
 			missing = append(missing, m.ID)
 		}
-		detectors = append(detectors, m.Detector)
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("missing patches for %s", strings.Join(missing, ", "))
 	}
-	if err = baseline(root, detectors); err != nil {
+	if err = baseline(root, list); err != nil {
 		return fmt.Errorf("clean suite: %w", err)
 	}
 	fmt.Fprintln(out, "clean suite passed")
 	var failures []error
 	for _, m := range list {
-		random, err := trial(root, filepath.Join(dir, m.ID+".patch"), m.Detector, seeds)
+		random, err := trial(root, filepath.Join(dir, m.ID+".patch"), m, seeds)
 		if err != nil {
 			fmt.Fprintf(out, "%-3s FAILED  %s\n    by %s; random seeds alone: %s\n", m.ID, m.Rule, m.Detector, random)
 			failures = append(failures, fmt.Errorf("%s: %w", m.ID, err))

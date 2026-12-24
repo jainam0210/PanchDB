@@ -5,7 +5,8 @@ GNU patch. The last recorded run is in `tests/sim/results/mutants.txt`.
 
 [manifest.tsv](manifest.tsv) names the rule and the detector of each patch.
 Patches 01 to 16 are the list of SPEC section 14. 14a and 14b omit the directory
-sync at two other places, and 17 ignores the echoed request term.
+sync at two other places, and 17 ignores the echoed request term. 16a, 18 and 19
+break the code around the core. Their detectors are in the package of that code.
 
 The runner first requires the whole suite to pass on an unmodified copy. Each
 mutation then gets a fresh copy of the module in the temporary directory, without
@@ -15,6 +16,8 @@ Git metadata, and two separate runs:
    failure, a skip or a timeout fails the run.
 2. TestFaults alone on seeds 1 to `MUTANT_SEEDS` (default 1000). The first seed
    that fails is reported. A miss is reported too and does not fail the run.
+   This run is left out if the detector is outside the simulator, because the
+   simulator does not run the code that the patch changes.
 
 Notes on some patches:
 
@@ -33,9 +36,9 @@ Notes on some patches:
   A peer can confirm the entry only after it was sent, which is after the sync.
   Only the order and size of requests within one batch change. The directed test
   looks at the core between two steps.
-- **16** compares a CAS with the state before its batch, in the applier. The code
-  that proposes client requests does not exist yet. The mutation must be repeated
-  there.
+- **16** compares a CAS with the state before its batch, in the applier. **16a**
+  does it where it is most tempting, in the request handler: it compares with the
+  current state and proposes a plain put.
 - **17** also removes the assertion on read rounds, so that the detector sees the
   wrong read and not only a panic. With the assertion in place, the storm profile
   runs into it within a few seeds.

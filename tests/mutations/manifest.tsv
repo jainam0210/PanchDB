@@ -1,20 +1,23 @@
-id	rule	coverage	expected detector
-01	Commit an older-term entry by counting replicas	directed	TestFigure8
-02	Skip the candidate log freshness check	directed	TestStaleCandidate
-03	Reply to a vote before syncing	crash sweep	TestVoteSyncCuts/file
-04	Skip the log fsync	directed	TestAppendSyncBeforeReply
-05	Truncate on any overlapping append	directed	TestDelayedShorterAppend
-06	Use local log end to bound follower commit	directed	TestDelayedShorterAppend
-07	Count duplicate votes	directed	TestDuplicateVote
-08	Serve a read without a quorum round	directed	TestIsolatedLeaderRead
-09	Let an already-sent round confirm a read	directed	TestReadNeedsFreshRound
-10	Serve a read before the no-op commits	directed	TestReadWaitsForNoOp
-11	Let a stale failure lower nextIndex	directed	TestDelayedAppendFailure
-12	Omit sessions from the snapshot	directed	TestSnapshotSessionRetry
-13	Compact before the snapshot is durable	crash sweep	TestPowerLossAtEveryCall
-14	Omit the directory fsync after a metadata or segment rename	crash sweep	TestVoteSyncCuts/directory
-14a	Omit the directory fsync after a snapshot rename	crash sweep	TestPowerLossAtEveryCall
-14b	Omit the directory fsync after a segment is created	crash sweep	TestAppendSyncCuts/directory
-15	Count the leader before its own sync	directed	TestLeaderWaitsForPersisted
-16	Compare CAS before proposing	directed	TestCASAtApply
-17	Ignore the echoed request term in replies to a leader	directed	TestOldTermReplies
+id	rule	coverage	package	expected detector
+01	Commit an older-term entry by counting replicas	directed	tests/sim	TestFigure8
+02	Skip the candidate log freshness check	directed	tests/sim	TestStaleCandidate
+03	Reply to a vote before syncing	crash sweep	tests/sim	TestVoteSyncCuts/file
+04	Skip the log fsync	directed	tests/sim	TestAppendSyncBeforeReply
+05	Truncate on any overlapping append	directed	tests/sim	TestDelayedShorterAppend
+06	Use local log end to bound follower commit	directed	tests/sim	TestDelayedShorterAppend
+07	Count duplicate votes	directed	tests/sim	TestDuplicateVote
+08	Serve a read without a quorum round	directed	tests/sim	TestIsolatedLeaderRead
+09	Let an already-sent round confirm a read	directed	tests/sim	TestReadNeedsFreshRound
+10	Serve a read before the no-op commits	directed	tests/sim	TestReadWaitsForNoOp
+11	Let a stale failure lower nextIndex	directed	tests/sim	TestDelayedAppendFailure
+12	Omit sessions from the snapshot	directed	tests/sim	TestSnapshotSessionRetry
+13	Compact before the snapshot is durable	crash sweep	tests/sim	TestPowerLossAtEveryCall
+14	Omit the directory fsync after a metadata or segment rename	crash sweep	tests/sim	TestVoteSyncCuts/directory
+14a	Omit the directory fsync after a snapshot rename	crash sweep	tests/sim	TestPowerLossAtEveryCall
+14b	Omit the directory fsync after a segment is created	crash sweep	tests/sim	TestAppendSyncCuts/directory
+15	Count the leader before its own sync	directed	tests/sim	TestLeaderWaitsForPersisted
+16	Compare CAS before proposing	directed	tests/sim	TestCASAtApply
+16a	Compare CAS in the request handler	directed	internal/server	TestCompetingCompareAndSwap
+17	Ignore the echoed request term in replies to a leader	directed	tests/sim	TestOldTermReplies
+18	Drop the request term from the peer protocol mapping	directed	internal/transport	TestEveryFieldCrossesTheWire
+19	Serve a read before its index is applied	directed	internal/node	TestReadWaitsForTheApplier

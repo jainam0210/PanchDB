@@ -21,29 +21,31 @@ func TestManifest(t *testing.T) {
 	if err != nil || len(list) != len(required) {
 		t.Fatal(err)
 	}
-	files, err := filepath.Glob("../sim/*_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	names := make(map[string]bool)
-	for _, file := range files {
-		tree, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+	names := make(map[string]bool) // package/test
+	for _, m := range list {
+		files, err := filepath.Glob("../../" + m.Package + "/*_test.go")
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, decl := range tree.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
-				names[fn.Name.Name] = true
+		for _, file := range files {
+			tree, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, decl := range tree.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv == nil {
+					names[m.Package+"/"+fn.Name.Name] = true
+				}
 			}
 		}
 	}
 	for _, m := range list {
 		test, _, _ := strings.Cut(m.Detector, "/")
-		if !names[test] || test == "TestSeeds" {
-			t.Errorf("mutation %s needs a specific scenario or sweep, got %s", m.ID, m.Detector)
+		if !names[m.Package+"/"+test] || test == "TestSeeds" {
+			t.Errorf("mutation %s needs a specific scenario or sweep, got %s in %s", m.ID, m.Detector, m.Package)
 		}
 	}
-	if _, err = catalogue(strings.NewReader("id\trule\tcoverage\texpected detector\n")); err == nil {
+	if _, err = catalogue(strings.NewReader("id\trule\tcoverage\tpackage\texpected detector\n")); err == nil {
 		t.Fatal("empty manifest")
 	}
 }
@@ -56,7 +58,7 @@ func TestPatchInCopy(t *testing.T) {
 		}
 		return f
 	}
-	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs", "deployments", "tests/sim"} {
+	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs", "deployments", "tests/sim", "internal/x"} {
 		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -71,12 +73,15 @@ func TestRule(t *testing.T) { t.Run("sub", func(t *testing.T) { if !safe { t.Fat
 func TestFaults(t *testing.T) { if !safe { t.Fatal("seed=7 nodes=3 profile=storm: rule broken") } }
 func TestOther(t *testing.T) { if !safe { panic("hides the tests after it") } }
 `)
+	// The same names in another package must not be mistaken for the detector.
+	put("internal/x/x_test.go", "package x\nimport \"testing\"\nfunc TestRule(t *testing.T) { t.Run(\"sub\", func(*testing.T) {}) }\n")
+	rule := mutation{Package: simulator, Detector: "TestRule/sub"}
 	original := "package sim\nconst safe = true\n"
 	source := put("tests/sim/run.go", original)
-	if err := baseline(root, []string{"TestRule/sub"}); err != nil {
+	if err := baseline(root, []mutation{rule, {Package: "internal/x", Detector: "TestRule/sub"}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := baseline(root, []string{"TestGone"}); err == nil {
+	if err := baseline(root, []mutation{{Package: simulator, Detector: "TestGone"}}); err == nil {
 		t.Fatal("missing detector went unnoticed")
 	}
 	for _, tc := range []struct{ old, new, detector, want string }{
@@ -87,9 +92,14 @@ func TestOther(t *testing.T) { if !safe { panic("hides the tests after it") } }
 		{"false", "true", "TestRule/sub", "apply"},
 	} {
 		patch := put("sample.patch", "--- a/tests/sim/run.go\n+++ b/tests/sim/run.go\n@@ -2 +2 @@\n-const safe = "+tc.old+"\n+const safe = "+tc.new+"\n")
-		random, err := trial(root, patch, tc.detector, 10)
+		random, err := trial(root, patch, mutation{Package: simulator, Detector: tc.detector}, 10)
 		if tc.want == "" && (err != nil || random != "seed 7 (storm): rule broken") || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 			t.Fatalf("want %q got %q, %v", tc.want, random, err)
+		}
+		if tc.want == "" {
+			if _, err := trial(root, patch, mutation{Package: "internal/x", Detector: "TestRule/sub"}, 10); err == nil || !strings.Contains(err.Error(), "survived") {
+				t.Fatalf("a detector in another package gave %v", err)
+			}
 		}
 		data, err := os.ReadFile(source)
 		if err != nil || string(data) != original {
@@ -111,10 +121,10 @@ func TestInconclusive(t *testing.T) {
 
 func TestRejectUnrelatedFailure(t *testing.T) {
 	failures := []string{"example.org/fixture/tests/sim/TestSeeds", "example.org/fixture/tests/sim/TestDuplicateVoteExtra", "example.org/fixture/tests/other/TestDuplicateVote"}
-	if contains(failures, "TestDuplicateVote") {
+	if contains(failures, simulator, "TestDuplicateVote") {
 		t.Fatal("unrelated failure credited")
 	}
-	if !contains(append(failures, "example.org/fixture/tests/sim/TestDuplicateVote"), "TestDuplicateVote") {
+	if !contains(append(failures, "example.org/fixture/tests/sim/TestDuplicateVote"), simulator, "TestDuplicateVote") {
 		t.Fatal("expected detector missed")
 	}
 }
