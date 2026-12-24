@@ -31,3 +31,15 @@ Phase 0 choices are binding. Agents add later decisions below them, with the sam
 
 | ID | Date | Decision | Alternatives considered | Why |
 |---|---|---|---|---|
+| D21 | 2026-12-24 | buf, protoc-gen-go, protoc-gen-go-grpc and staticcheck are built from pinned modules under `tools/`, outside the main `go.mod`; buf has its own module | System `protoc`; one tools module | No root and no unpinned downloads; buf needs a pre-release protobuf that must not reach our generator |
+| D22 | 2026-12-24 | `go.yaml.in/yaml/v3` for configuration | `gopkg.in/yaml.v3` | The maintained continuation of the same library, with strict field checks |
+| D23 | 2026-12-24 | The leader's no-op is a raft entry type, not a kv command | `NOOP` in the command codec | The core creates it and must not know the codec |
+| D24 | 2026-12-24 | The core emits `CompactTo`, and `Restored` carries the log's own start as well as the snapshot position | Driver decides what to compact | Core and disk agree on the tail; the log on disk usually starts before the snapshot ends |
+| D25 | 2026-12-24 | A received snapshot reaches the core as `Recv` with a `SnapshotRequest` that names a staged, verified file | A separate event | Terms, stale checks and the reply work like for any other message |
+| D26 | 2026-12-24 | `Recv` and `Send` carry an opaque `Call` token besides `Seq` | Match replies by peer and `Seq` | `Seq` restarts when a peer restarts, so it is not unique |
+| D27 | 2026-12-24 | The driver takes a batch of events | One event per call, with group commit in the event loop | The simulator then tests group commit, which is ordering code |
+| D28 | 2026-12-24 | Sync the log directory after every single file removal | One directory sync after several removals | Unsynced removals can survive a crash in any combination and leave a gap |
+| D29 | 2026-12-24 | A scan reply holds at most 2 MiB of keys plus values, but at least one matching pair; `more` and the exclusive `start_after` continue it | Item limit only; streaming | 1,000 values of 1 MiB would be about 1 GB, above the 4 MiB that gRPC clients accept by default |
+| D30 | 2026-12-24 | A CAS mismatch reports absent, returned or omitted (longer than 4 KiB), decided at apply time and stored in the session | Return the full value; look at the key again on a retry | 10,000 sessions could each hold 1 MiB; a second look would give a retry a different reply |
+| D31 | 2026-12-24 | A last segment with an invalid header is quarantined only if it holds no valid frame anywhere; header and directory are synced before the first frame | Refuse always; quarantine always | A crash during creation is normal, but a valid frame proves that the header was synced |
+| D32 | 2026-12-24 | Until the simulator exists, `make check` prints that it is not included, and `make sim` fails | A `sim` target that passes with no tests | An empty pass would look like evidence |

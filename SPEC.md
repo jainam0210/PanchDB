@@ -61,28 +61,33 @@ func New(cfg Config, r Restored) *Core
 func (c *Core) Step(ev Event) Effects
 ```
 
-`Config`: node ID, peer IDs, election ticks (min, max), heartbeat ticks, batch limits, and an injected seeded random source.
-`Restored`: metadata, snapshot index and term, log entries.
+`Config`: node ID, peer IDs, election ticks (min, max), heartbeat ticks, batch limits, the snapshot tail length, and an injected seeded random source.
+`Restored`: metadata, snapshot index and term, the index and term just before the first log entry, log entries. The log on disk drops whole segments and keeps a tail, so it usually starts before the snapshot index. The commit index still starts at the snapshot index.
 
 | Event | Meaning |
 |---|---|
 | `Tick` | one logical clock step |
-| `Recv{From, Msg}` | a peer request or response arrived |
+| `Recv{From, Call, Msg}` | a peer request or response arrived; a snapshot arrives as an InstallSnapshot request naming a staged file (section 7) |
 | `SendFailed{To, Seq}` | a peer call failed or timed out |
 | `Propose{ID, Data}` | client command |
 | `Read{ID}` | linearizable read request |
 | `Persisted{Index, Term}` | log is durable through this entry |
-| `SnapshotTaken{Index, Term}` | local snapshot is durable; the prefix may be compacted |
+| `SnapshotTaken{Index, Term}` | local snapshot is durable and verified; the core answers with `CompactTo` |
 
 | Effect | Rule |
 |---|---|
 | `Meta` | persist term and vote |
 | `Install`, `TruncateFrom`, `Append` | change the durable log, in this order |
-| `Send` | release only after the effects above are synced |
+| `Send{To, Call, Msg}` | release only after the effects above are synced |
 | `Commit` | new commit index, for the applier |
 | `Proposals` | accepted at (index, term), or rejected as not leader |
 | `Reads` | ready at read index, or failed |
 | `RoleChange` | for logs and metrics |
+| `CompactTo` | the log may drop entries through this index; carry out after the log changes above are synced |
+
+`Call` is an opaque token that the runtime gives each request it delivers. The core answers every request exactly once, in the same `Step`, with a `Send` that carries the same `Call`. `Call` is 0 for responses in `Recv` and for requests in `Send`. It never goes over the network. The echoed sequence number cannot replace it, because sequence numbers restart when a peer restarts.
+
+The runtime ends every request it releases with a response or `SendFailed`, including requests it drops itself.
 
 ### 5.2 State
 
@@ -165,25 +170,31 @@ Written only when term or vote changes: write `meta.tmp`, fsync it, rename over 
 - Segment header: magic, format version, segment sequence, `prevIndex`, `prevTerm`, header CRC.
 - **One frame per fsync.** Frame header: magic, payload length, first index, entry count, payload CRC32C, header CRC32C. Payload: length-prefixed entries, each with index, term, type and data.
 - The next frame is written only after the previous frame's fsync succeeded.
-- Rotate at 16 MiB. Finish and sync the old segment, then create the new one and fsync the directory before use.
+- Rotate at 16 MiB. Finish and sync the old segment, then create the new one. In every new segment, write and fsync the header, then fsync the directory, before the first frame is written.
 - Length fields are bounded before any allocation.
 - The Raft log is the only write-ahead log. An in-memory index holds uncompacted entries.
 
 ### 6.4 Truncation
 
-Delete whole later segments from newest to oldest, fsync the directory, then truncate the boundary segment and fsync it. A crash at any point leaves a valid prefix.
+Delete whole later segments from newest to oldest, and fsync the directory after each deletion. Then truncate the boundary segment and fsync it. A crash at any point leaves a valid prefix.
+
+One directory fsync after several deletions is not enough: unsynced deletions may survive a crash in any combination and leave a gap. The same rule applies when the whole log is discarded (newest to oldest) and when it is compacted (oldest to newest).
 
 ### 6.5 Recovery
 
 1. Take the lock, check identity, read `meta`, and remove `*.tmp`.
 2. Load and verify the newest snapshot, if any.
-3. Scan segments in order. Check continuity of index, `prevIndex` and `prevTerm`.
+3. Scan segments in order. Check continuity of index, `prevIndex` and `prevTerm`. On an invalid segment header:
+   - **Last segment, and no valid frame exists anywhere in the file:** treat it as an unfinished creation. Copy the file to `quarantine/`, log a warning, increment a metric, delete it, fsync the directory.
+   - **Any other case:** corruption. Refuse to start.
 4. On an invalid frame:
    - **Any valid frame exists after it:** corruption. The bad frame must have been synced. Refuse to start.
-   - **Not in the last segment:** corruption. Refuse to start.
+   - **Not in the last segment:** corruption. Refuse to start. A segment before an unfinished one does not count as the last segment.
    - **It is the final frame:** treat it as a torn write. Copy the bytes to `quarantine/`, log a warning, increment a metric, truncate, sync.
 5. Compare the log with the snapshot's (index, term). The log matches if it holds that entry, or if its first segment starts right after it with an equal `prevIndex` and `prevTerm`. If it does not match and the log ends before the snapshot index or has a different term there, discard the log and start from the snapshot. This is the state left by a crash during snapshot installation. A log that starts after `snapshot index + 1` is a gap: go to step 6.
 6. If neither the snapshot nor the log covers a needed prefix, refuse to start.
+
+Recovery checks the snapshot and every segment before it changes the log or deletes a segment. If anything is corrupt, it refuses to start and leaves all segments as they were.
 
 **Residual risk, to be documented:** bit rot in the final synced frame looks the same as a torn write. The bytes are quarantined and the event is loud, but that node may drop an entry it had acknowledged.
 
@@ -205,21 +216,21 @@ Not covered: Byzantine nodes, disks that lie about fsync, loss of a majority's d
 
 - Trigger after 10,000 applied entries or 64 MiB of log, both configurable per node, plus an admin command.
 - The applier makes a shallow copy of the map and sessions (values are immutable), so consensus is not blocked. A worker encodes and writes it.
-- File: header with format version, last included index and term, sessions, sorted key-value pairs, whole-file CRC32C.
-- Write to a temporary file, fsync, rename, fsync the directory, **read back and verify**, and only then compact. Keep a tail of 1,000 entries so slightly slow followers do not need a snapshot. Delete only whole segments.
-- InstallSnapshot is a client-streaming RPC with bounded chunks. The receiver writes a temporary file, verifies it, then gives the core one event.
+- File: header with format version, last included index and term, sessions, sorted key-value pairs, whole-file CRC32C. Each session is stored with its last sequence, last-used index and stored result, exactly as computed at apply time.
+- Write to a temporary file, fsync, rename, fsync the directory, **read back and verify**, and only then compact. The core decides how far, and emits `CompactTo`. Keep a tail of 1,000 entries so slightly slow followers do not need a snapshot. Delete only whole segments.
+- InstallSnapshot is a client-streaming RPC with bounded chunks. The receiver writes a temporary file, syncs and verifies it, then gives the core one `Recv` whose InstallSnapshot request names this staged file. If the core emits `Install`, the driver first makes the staged file the current snapshot, durably, and then changes the log. Otherwise the driver deletes the staged file.
 - The core ignores a snapshot at or below its `commitIndex`. If the log contains the snapshot's last (index, term), it keeps the suffix. Otherwise it discards the whole log.
 - State-machine replacement is atomic to readers. The follower acknowledges only after everything is durable.
 - One snapshot transfer per peer at a time, with a deadline.
 
 ## 8. State machine
 
-Commands: `NOOP`, `BARRIER`, `REGISTER_SESSION`, `PUT`, `DELETE`, `CAS`, `BATCH`. State: a map from key to value, plus the session table. An `RWMutex` protects it: the applier writes, reads share.
+Commands: `BARRIER`, `REGISTER_SESSION`, `PUT`, `DELETE`, `CAS`, `BATCH`. State: a map from key to value, plus the session table. An `RWMutex` protects it: the applier writes, reads share. The leader's no-op is not a command: it is a log entry type that the core creates, and applying it only advances the applied index.
 
 - PUT returns whether the key existed. DELETE of a missing key succeeds with `existed=false`.
-- CAS expects either a specific value or absence. A mismatch is a successful, committed operation with `swapped=false` and the current value. The comparison happens at apply time. It compares values, so it does not detect an A-B-A change; document this.
+- CAS expects either a specific value or absence. A mismatch is a successful, committed operation with `swapped=false` and one of three distinct cases: key absent, value returned, or value omitted because it is longer than 4 KiB. That limit is a compile-time constant used at apply time, and the case and value are part of the stored result, so a retry gets the same reply as the first attempt. The comparison happens at apply time. It compares values, so it does not detect an A-B-A change; document this.
 - BATCH holds puts and deletes only, applied in order in one log entry. Readers see all or none of it.
-- SCAN returns matching keys in byte order with a limit (default 100, maximum 1,000) and a `more` flag. One call is consistent; a continuation is a new read. It is O(n log n) over the map; document this.
+- SCAN returns matching keys in byte order with a limit (default 100, maximum 1,000) and a `more` flag. A reply holds at most 2 MiB of keys plus values, a compile-time constant, but always at least one pair if any key matches. `more` is true when matching keys remain, whether the limit or the size stopped it. The next page passes the last key as the exclusive `start_after`. One call is consistent; a continuation is a new read. It is O(n log n) over the map; document this.
 - Default limits: key 1 KiB, value 1 MiB, batch 128 operations and 1 MiB in total. The leader checks them before proposing. Apply does not check them again.
 
 ### Sessions
@@ -234,8 +245,8 @@ Commands: `NOOP`, `BARRIER`, `REGISTER_SESSION`, `PUT`, `DELETE`, `CAS`, `BATCH`
 ## 9. Node runtime
 
 - **One event-loop goroutine owns the core.** Everything else sends it events through bounded channels.
-- **Driver:** a synchronous function that executes effects in the order of section 5.1. The event loop and the simulator both use the same driver code.
-- The loop drains waiting events and merges adjacent appends into one frame and one fsync (group commit). Metadata, truncation or installation forces a flush first. All sends from the batch wait for its sync.
+- **Driver:** a synchronous function that takes a batch of events, steps the core through them, executes the effects in the order of section 5.1, and returns what may now be released. The event loop and the simulator both use the same driver code.
+- The loop drains waiting events and gives them to the driver as one batch. The driver merges adjacent appends into one frame and one fsync (group commit). Metadata, truncation or installation forces a flush first. All sends from the batch wait for its sync.
 - After a stall, collapse missed ticks into one, so a slow fsync does not cause a burst of elections.
 - **Applier goroutine:** applies in index order and completes waiters.
 - **One sender goroutine per peer**, with bounded queues. Heartbeats may be dropped and replaced by newer ones.
@@ -290,7 +301,7 @@ CLI: `put`, `get`, `delete`, `cas`, `batch`, `scan`, `status`, `members`, `leade
 
 - Single-threaded, virtual time, one seed. It runs the real core, driver, log, snapshot store and state machine. Only the network, clock and filesystem are simulated.
 - Faults: drop, delay, duplicate and reorder messages; symmetric and one-way partitions; crash and restart; clock-rate differences; fsync errors; crash at every filesystem call.
-- `vfs` memory filesystem on crash: unsynced data may be lost, partly kept or torn, and an unsynced rename or creation may vanish.
+- `vfs` memory filesystem on crash: unsynced data may be lost, partly kept or torn, and an unsynced rename, creation or deletion may be undone. Unsynced name changes survive in any combination, not only in the order they were made.
 - A failure prints the seed and an event trace. `make sim SEED=n` replays it, and two runs of the same seed must produce the same trace hash.
 
 Check after every event: election safety; leader append-only; log matching; leader completeness; state-machine safety; commit and applied index never go backwards in one run; every acknowledged write is in every later leader's log. After healing, the cluster must elect a leader, commit a new write and converge within a bounded virtual time.
@@ -322,7 +333,7 @@ Named scenarios are also required: paper Figures 7 and 8, split vote, stale cand
 - **Memory budget:** a test loads 100,000 keys of 100 bytes and fails above a limit set from the first honest measurement plus a margin.
 - CI runs a short seed set. A longer local run is recorded with its seed range and commit.
 
-`make check` = format, vet, lint, unit, race, short simulation. `make e2e` = real processes. `make mutants`, `make sim-long`, `make bench`, `make demo-N`.
+`make check` = format, vet, lint, unit, race, short simulation. Until the simulator exists, `make check` prints that the simulation is not included, and `make sim` fails. `make e2e` = real processes. `make mutants`, `make sim-long`, `make bench`, `make demo-N`.
 
 ## 15. Benchmarks
 
