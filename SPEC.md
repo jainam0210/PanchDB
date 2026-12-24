@@ -362,7 +362,7 @@ Demo scripts 1 to 8 match section 33 of the brief. Each asserts its result and e
 
 | Brief | Here | Reason |
 |---|---|---|
-| Interview guide is called both `INTERVIEW_GUIDE.md` and `TECHNICAL_QA.md` | one file, `docs/INTERVIEW_GUIDE.md` | same content |
+| Interview guide is called both `INTERVIEW_GUIDE.md` and `TECHNICAL_QA.md` | one file, `docs/TECHNICAL_QA.md` | same content |
 | PreVote and CheckQuorum absent | included | basic Raft can lose a stable leader under partial network failures |
 | `nexusctl benchmark` | separate `panchbench` | keeps the CLI small |
 | Wiped-node replacement not mentioned | documented as unsafe | it breaks Raft's assumptions |
