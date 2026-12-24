@@ -1,0 +1,8 @@
+version: v2
+plugins:
+  - local: bin/tools/protoc-gen-go
+    out: .
+    opt: module=github.com/jainam0210/PanchDB
+  - local: bin/tools/protoc-gen-go-grpc
+    out: .
+    opt: module=github.com/jainam0210/PanchDB

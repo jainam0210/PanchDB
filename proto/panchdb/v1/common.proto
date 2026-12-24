@@ -1,0 +1,61 @@
+syntax = "proto3";
+
+package panchdb.v1;
+
+option go_package = "github.com/jainam0210/PanchDB/internal/pb;pb";
+
+// ResponseHeader describes the node that answered. It is that node's own view
+// and may be out of date, for example during a partition.
+message ResponseHeader {
+  uint64 node_id = 1;
+  uint64 term = 2;
+  // Index of the last log entry this node has applied. For a read, the state
+  // that was read includes at least every entry up to this index.
+  uint64 applied_index = 3;
+  // Node ID of the leader this node knows of, or 0. It is an ID and not an
+  // address: the client maps it through its own endpoint list.
+  uint64 leader_hint = 4;
+}
+
+// ErrorReason says why a request failed and what that means for a write.
+//
+// "This attempt" matters. A client that has already sent the same (session,
+// sequence) before must also consider the earlier attempts: if any of them may
+// have reached a leader, a definite failure of this attempt does not make the
+// write as a whole definitely not applied.
+enum ErrorReason {
+  ERROR_REASON_UNSPECIFIED = 0;
+  // Refused before proposing; this node is not the leader. Not applied by this
+  // attempt. Retry at leader_hint, or rotate when it is 0.
+  ERROR_REASON_NOT_LEADER = 1;
+  // Refused before proposing; a queue is full. Not applied by this attempt.
+  ERROR_REASON_OVERLOADED = 2;
+  // Refused before proposing; the request breaks a limit or is malformed.
+  // Not applied. Do not retry.
+  ERROR_REASON_INVALID = 3;
+  // Committed but not executed: the session is unknown or was evicted.
+  // Not applied by this attempt.
+  ERROR_REASON_SESSION_EXPIRED = 4;
+  // Committed but not executed: a higher sequence was already applied in this
+  // session. Not applied by this attempt.
+  ERROR_REASON_STALE_REQUEST = 5;
+  // The entry lost its place in the log to an entry of another term. Not
+  // applied by this attempt. Safe to retry with the same sequence.
+  ERROR_REASON_PROPOSAL_DROPPED = 6;
+  // Proposed, but the result is unknown. It may still be applied later. Retry
+  // with the same session and sequence, or report the outcome as uncertain.
+  ERROR_REASON_OUTCOME_UNKNOWN = 7;
+  // A read could not be confirmed. Always safe to retry.
+  ERROR_REASON_READ_FAILED = 8;
+  // The node is stopping. Returned only before proposing, so not applied by
+  // this attempt.
+  ERROR_REASON_SHUTTING_DOWN = 9;
+}
+
+// ErrorDetail is attached to the gRPC status of every error PanchDB returns
+// itself. A failed write without it, such as a broken connection, has an
+// unknown outcome.
+message ErrorDetail {
+  ErrorReason reason = 1;
+  ResponseHeader header = 2;
+}

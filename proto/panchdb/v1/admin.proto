@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package panchdb.v1;
+
+import "panchdb/v1/common.proto";
+
+option go_package = "github.com/jainam0210/PanchDB/internal/pb;pb";
+
+// Admin acts on the node that receives the call only. SetFault and ClearFaults
+// fail with FAILED_PRECONDITION unless the node runs with fault_injection.
+service Admin {
+  // SetFault replaces the fault for one peer. An all-zero fault removes it.
+  rpc SetFault(SetFaultRequest) returns (SetFaultResponse);
+  rpc ClearFaults(ClearFaultsRequest) returns (ClearFaultsResponse);
+  // TriggerSnapshot returns once the snapshot is durable and verified.
+  rpc TriggerSnapshot(TriggerSnapshotRequest) returns (TriggerSnapshotResponse);
+}
+
+// PeerFault affects traffic between this node and one peer. Outbound is what
+// this node sends, requests and replies alike; inbound is what it receives.
+message PeerFault {
+  uint64 peer_id = 1;
+  bool block_outbound = 2;
+  bool block_inbound = 3;
+  // Probability in [0, 1] of dropping an outbound message.
+  double drop_probability = 4;
+  // Added to every outbound message, plus a uniform random part up to jitter.
+  uint32 delay_ms = 5;
+  uint32 jitter_ms = 6;
+}
+
+message SetFaultRequest {
+  PeerFault fault = 1;
+}
+
+message SetFaultResponse {
+  ResponseHeader header = 1;
+  // Every fault now active on this node.
+  repeated PeerFault active = 2;
+}
+
+message ClearFaultsRequest {}
+
+message ClearFaultsResponse {
+  ResponseHeader header = 1;
+}
+
+message TriggerSnapshotRequest {}
+
+message TriggerSnapshotResponse {
+  ResponseHeader header = 1;
+  uint64 snapshot_index = 2;
+  uint64 snapshot_term = 3;
+}

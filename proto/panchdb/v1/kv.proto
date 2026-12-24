@@ -1,0 +1,179 @@
+syntax = "proto3";
+
+package panchdb.v1;
+
+import "panchdb/v1/common.proto";
+
+option go_package = "github.com/jainam0210/PanchDB/internal/pb;pb";
+
+// KV is the client-facing data API. Errors carry an ErrorDetail.
+//
+// Every write names a session and a sequence number. A session has at most one
+// outstanding write. Repeating a sequence returns the stored result, a lower
+// one fails with STALE_REQUEST, and gaps are allowed. A write retried within a
+// live session takes effect at most once.
+service KV {
+  // RegisterSession commits an entry; the session ID is that entry's index.
+  // It is not deduplicated: a retry may leave an unused session behind.
+  rpc RegisterSession(RegisterSessionRequest) returns (RegisterSessionResponse);
+  rpc Put(PutRequest) returns (PutResponse);
+  rpc Delete(DeleteRequest) returns (DeleteResponse);
+  rpc CompareAndSwap(CompareAndSwapRequest) returns (CompareAndSwapResponse);
+  rpc Batch(BatchRequest) returns (BatchResponse);
+  rpc Get(GetRequest) returns (GetResponse);
+  rpc Scan(ScanRequest) returns (ScanResponse);
+}
+
+enum Consistency {
+  // Treated as CONSISTENCY_LINEARIZABLE.
+  CONSISTENCY_UNSPECIFIED = 0;
+  // Linearizable, through ReadIndex.
+  CONSISTENCY_LINEARIZABLE = 1;
+  // Linearizable, through a barrier entry in the log.
+  CONSISTENCY_LOG = 2;
+  // Served by any node from its applied prefix, with no other guarantee.
+  CONSISTENCY_STALE = 3;
+}
+
+// WriteId identifies one logical write across retries.
+message WriteId {
+  uint64 session_id = 1;
+  // Starts at 1.
+  uint64 sequence = 2;
+}
+
+message RegisterSessionRequest {}
+
+message RegisterSessionResponse {
+  ResponseHeader header = 1;
+  uint64 session_id = 2;
+}
+
+message PutRequest {
+  WriteId id = 1;
+  bytes key = 2;
+  bytes value = 3;
+}
+
+message PutResponse {
+  ResponseHeader header = 1;
+  // Whether the key existed before.
+  bool existed = 2;
+}
+
+message DeleteRequest {
+  WriteId id = 1;
+  bytes key = 2;
+}
+
+message DeleteResponse {
+  ResponseHeader header = 1;
+  // False when the key was missing, which is still a success.
+  bool existed = 2;
+}
+
+message CompareAndSwapRequest {
+  WriteId id = 1;
+  bytes key = 2;
+  // Exactly one must be set. An empty expected_value means "present and
+  // empty", which is different from expect_absent.
+  oneof expectation {
+    bytes expected_value = 3;
+    // Must be true when set.
+    bool expect_absent = 4;
+  }
+  bytes new_value = 5;
+}
+
+// CurrentState says what a CAS mismatch reports about the key at apply time.
+enum CurrentState {
+  // The swap happened, so nothing is reported.
+  CURRENT_STATE_UNSPECIFIED = 0;
+  // The key did not exist.
+  CURRENT_STATE_ABSENT = 1;
+  // The key existed and current_value holds its value, which may be empty.
+  CURRENT_STATE_RETURNED = 2;
+  // The key existed, but its value is longer than 4 KiB and is left out.
+  CURRENT_STATE_OMITTED = 3;
+}
+
+message CompareAndSwapResponse {
+  ResponseHeader header = 1;
+  // False on a mismatch, which is a successful, committed operation.
+  bool swapped = 2;
+  // Set on a mismatch. A retry gets the same state and value as the first
+  // attempt, because they are part of the session's stored result.
+  CurrentState current_state = 3;
+  // Set only with CURRENT_STATE_RETURNED.
+  bytes current_value = 4;
+}
+
+message BatchOp {
+  oneof op {
+    BatchPut put = 1;
+    BatchDelete delete = 2;
+  }
+}
+
+message BatchPut {
+  bytes key = 1;
+  bytes value = 2;
+}
+
+message BatchDelete {
+  bytes key = 1;
+}
+
+// BatchRequest is applied in order inside one log entry. Readers see all of it
+// or none of it.
+message BatchRequest {
+  WriteId id = 1;
+  repeated BatchOp ops = 2;
+}
+
+message BatchResponse {
+  ResponseHeader header = 1;
+  // One element per operation: whether its key existed just before it ran.
+  repeated bool existed = 2;
+}
+
+message GetRequest {
+  bytes key = 1;
+  Consistency consistency = 2;
+}
+
+message GetResponse {
+  ResponseHeader header = 1;
+  bool found = 2;
+  bytes value = 3;
+  // True only for CONSISTENCY_STALE.
+  bool stale = 4;
+}
+
+message ScanRequest {
+  // Empty matches every key.
+  bytes prefix = 1;
+  // When non-empty, return only keys strictly greater than this. A
+  // continuation is a new read and may observe a newer state.
+  bytes start_after = 2;
+  // 0 means the default of 100. More than 1000 is INVALID.
+  uint32 limit = 3;
+  Consistency consistency = 4;
+}
+
+message KeyValue {
+  bytes key = 1;
+  bytes value = 2;
+}
+
+message ScanResponse {
+  ResponseHeader header = 1;
+  // In byte order of the key. Keys and values add up to at most 2 MiB, unless
+  // the first pair alone is larger. There is at least one pair if any key
+  // matches.
+  repeated KeyValue pairs = 2;
+  // Whether more matching keys follow the last pair, because of the limit or
+  // the size cap. To continue, pass the last key as start_after.
+  bool more = 3;
+  bool stale = 4;
+}
