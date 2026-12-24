@@ -143,11 +143,7 @@ type Stats struct {
 }
 
 // NewCodec returns the command codec.
-//
-// Not implemented yet. It belongs to the state machine lane.
-func NewCodec() (Codec, error) { return nil, ErrNotImplemented }
+func NewCodec() (Codec, error) { return codec{}, nil }
 
 // NewStateMachine returns an empty state machine at position zero.
-//
-// Not implemented yet. It belongs to the state machine lane.
-func NewStateMachine(c Codec) (StateMachine, error) { return nil, ErrNotImplemented }
+func NewStateMachine(c Codec) (StateMachine, error) { return newMachine(c) }
