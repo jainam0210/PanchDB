@@ -49,10 +49,13 @@ make lint           staticcheck
 make proto          regenerate internal/pb after a change in proto/
 make fmt            format Go code
 make build          binaries into bin/
+make sim            1,000 random fault seeds; make sim SEED=n replays one with its trace
+make sim-long       many seeds up to a time limit, recorded in tests/sim/results/
+make mutants        break each rule and check that its test notices
 make help           all targets
 ```
 
-`make sim`, `sim-long`, `e2e`, `mutants`, `bench` and `demo-1` to `demo-8` fail with "not implemented yet" until their step adds them. The step that adds the simulator replaces `sim-notice` with `sim` in `make check`. Never make an unfinished target or command succeed.
+`make e2e`, `bench` and `demo-1` to `demo-8` fail with "not implemented yet" until their step adds them. Never make an unfinished target or command succeed.
 
 For client and CLI work: `go run ./internal/server/fake/fakekv`, or `fake.New` in a test.
 

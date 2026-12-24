@@ -171,6 +171,7 @@ Written only when term or vote changes: write `meta.tmp`, fsync it, rename over 
 - Segment header: magic, format version, segment sequence, `prevIndex`, `prevTerm`, header CRC.
 - **One frame per fsync.** Frame header: magic, payload length, first index, entry count, payload CRC32C, header CRC32C. Payload: length-prefixed entries, each with index, term, type and data.
 - The next frame is written only after the previous frame's fsync succeeded.
+- A frame payload holds at most 16 MiB, a constant of the format. A larger batch is split into several frames, each synced before the next is written, and nothing of the batch is released before the last sync. A crash may keep a prefix of it.
 - Rotate at 16 MiB. Finish and sync the old segment, then create the new one. In every new segment, write and fsync the header, then fsync the directory, before the first frame is written.
 - Length fields are bounded before any allocation.
 - The Raft log is the only write-ahead log. An in-memory index holds uncompacted entries.
@@ -178,6 +179,8 @@ Written only when term or vote changes: write `meta.tmp`, fsync it, rename over 
 ### 6.4 Truncation
 
 Delete whole later segments from newest to oldest, and fsync the directory after each deletion. Then truncate the boundary segment and fsync it. A crash at any point leaves a valid prefix.
+
+If the cut falls inside a frame that holds several entries, the segment is not shortened in place, because that would mean rewriting a synced frame. Write the header and the entries to keep to a temporary file, with one fsync per frame, rename it over the segment, and fsync the directory. A crash leaves either the old segment or the new one.
 
 One directory fsync after several deletions is not enough: unsynced deletions may survive a crash in any combination and leave a gap. The same rule applies when the whole log is discarded (newest to oldest) and when it is compacted (oldest to newest).
 
@@ -221,6 +224,7 @@ Not covered: Byzantine nodes, disks that lie about fsync, loss of a majority's d
 - Write to a temporary file, fsync, rename, fsync the directory, **read back and verify**, and only then compact. The core decides how far, and emits `CompactTo`. Keep a tail of 1,000 entries so slightly slow followers do not need a snapshot. Delete only whole segments.
 - InstallSnapshot is a client-streaming RPC with bounded chunks. The receiver writes a temporary file, syncs and verifies it, then gives the core one `Recv` whose InstallSnapshot request names this staged file. If the core emits `Install`, the driver first makes the staged file the current snapshot, durably, and then changes the log. Otherwise the driver deletes the staged file.
 - The core ignores a snapshot at or below its `commitIndex`. If the log contains the snapshot's last (index, term), it keeps the suffix. Otherwise it discards the whole log.
+- An incoming snapshot has a size limit, by default 1 GiB. A larger one is refused with an error, before or while it is received, and the current snapshot, the log and the state stay as they are. The limit applies to received files only, so a cluster whose snapshots outgrow it cannot bring back a follower that needs one.
 - State-machine replacement is atomic to readers. The follower acknowledges only after everything is durable.
 - One snapshot transfer per peer at a time, with a deadline.
 

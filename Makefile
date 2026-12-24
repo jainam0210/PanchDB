@@ -7,10 +7,10 @@ TOOLS_STAMP := $(TOOLS)/.stamp
 GO_DIRS := cmd internal pkg tests
 # Parallel jobs of make check. Each runs its own go command, so keep it small.
 CHECK_JOBS ?= 3
-TEST_TIMEOUT ?= 5m
+TEST_TIMEOUT ?= 10m
 
 .PHONY: help build tools proto proto-check fmt fmt-check vet lint unit race tidy-check \
-	docs-check sim-notice check sim sim-long e2e mutants bench clean
+	docs-check check sim sim-long e2e mutants bench clean
 
 help: ## list the targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -69,11 +69,38 @@ unit: ## run the tests
 race: ## run the tests with the race detector
 	go test -race -timeout $(TEST_TIMEOUT) ./...
 
-# The step that adds the simulator replaces this in CHECKS with sim.
-sim-notice:
-	@echo "NOTE: make check does not include the short simulation, which is not implemented yet"
+# --- simulation -------------------------------------------------------------
 
-CHECKS := fmt-check vet lint tidy-check docs-check proto-check unit race sim-notice
+SIM_TEST := go test -count=1 -v ./tests/sim -run '^(TestSeeds|TestFaults)$$'
+SIM_FILTER := grep -Ev '^(=== |    --- PASS|    sim_test.go:.* hash=)'
+SEED ?=
+SEEDS ?= 1-100000
+BUDGET ?= 30m
+SIM_RESULTS := tests/sim/results
+MUTANT_SEEDS ?= 1000
+
+sim: ## run the short simulation, or replay one seed with SEED=n
+ifeq ($(SEED),)
+	@SIM_SEEDS=1-1000 $(SIM_TEST) -timeout $(TEST_TIMEOUT) | $(SIM_FILTER)
+else
+	SEED=$(SEED) $(SIM_TEST) -timeout $(TEST_TIMEOUT)
+endif
+
+# The source hash names the code even before it is committed.
+sim-long: ## run SEEDS=first-last for at most BUDGET, and record the result
+	@mkdir -p $(SIM_RESULTS)
+	@{ date -u +'date: %Y-%m-%dT%H:%M:%SZ'; \
+	echo "commit: $$(git describe --always --dirty --abbrev=12)"; \
+	echo "sources: $$(git ls-files -co --exclude-standard -- '*.go' go.mod go.sum | sort | xargs sha256sum | sha256sum | cut -c1-64)"; \
+	echo "host: $$(go version | cut -d' ' -f3-), $$(nproc) CPUs"; \
+	echo "seeds: $(SEEDS), at most $(BUDGET)"; \
+	SIM_SEEDS=$(SEEDS) SIM_BUDGET=$(BUDGET) $(SIM_TEST) -timeout 24h | $(SIM_FILTER); } | tee $(SIM_RESULTS)/long.txt
+
+mutants: ## break each rule in a copy and check that its test notices
+	@mkdir -p $(SIM_RESULTS)
+	@go run ./tests/mutations -seeds $(MUTANT_SEEDS) | tee $(SIM_RESULTS)/mutants.txt
+
+CHECKS := fmt-check vet lint tidy-check docs-check proto-check unit race sim
 
 check: $(TOOLS_STAMP) ## everything CI runs; must pass before every commit
 	@$(MAKE) --no-print-directory -j$(CHECK_JOBS) --output-sync=target $(CHECKS)
@@ -82,7 +109,7 @@ check: $(TOOLS_STAMP) ## everything CI runs; must pass before every commit
 # --- later steps ------------------------------------------------------------
 # These fail until they exist, so that nobody mistakes them for a pass.
 
-sim sim-long e2e mutants bench demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8:
+e2e bench demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8:
 	@echo "make $@: not implemented yet" >&2; exit 1
 
 .PHONY: demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8
