@@ -109,10 +109,43 @@ check: $(TOOLS_STAMP) ## everything CI runs; must pass before every commit
 # --- later steps ------------------------------------------------------------
 # These fail until they exist, so that nobody mistakes them for a pass.
 
-e2e bench demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8:
+e2e:
 	@echo "make $@: not implemented yet" >&2; exit 1
 
-.PHONY: demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8
+DEMOS := demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8
+.PHONY: $(DEMOS) bench-etcd plots ops-test
+$(DEMOS): build $(if $(filter compose,$(MODE)),image)
+	go build -o bin/probe ./scripts/demo/probe
+	go test -c -o bin/history ./scripts/demo
+	python3 scripts/demo/$(patsubst demo-%,%,$@).py --mode $(MODE)
+
+EXPERIMENT ?= matrix
+bench: build $(if $(filter all etcd,$(EXPERIMENT)),bench-etcd) ## run a native SPEC 15 suite, set EXPERIMENT=all for all suites
+	python3 benchmarks/run.py $(EXPERIMENT)
+
+bench-etcd: ## build the comparison adapter in its own module
+	cd benchmarks/etcd && go build -o ../../bin/etcdbench .
+
+plots: ## plot a raw run with RUN=benchmarks/results/<directory>
+	@test -n "$(RUN)" || { echo 'set RUN to a raw run directory' >&2; exit 1; }
+	python3 benchmarks/plot.py "$(RUN)" "$(RUN)/plots"
+
+ops-test: ## test scripts and the nested comparison module
+	python3 -m unittest discover scripts
+	python3 -m unittest discover benchmarks
+	cd benchmarks/etcd && go test -race ./... && go vet ./... && go mod tidy -diff
 
 clean: ## remove build and coverage output; never touches node data
 	rm -rf bin coverage
+
+MODE ?= native
+NODES ?= 3
+.PHONY: image up down reset monitoring
+image: ## build the local non-root server image
+	docker build -t panchdb:step-3 .
+
+up monitoring: build $(if $(filter compose,$(MODE)),image) ## start the local cluster (MODE=native or compose, NODES=3 or 5)
+	python3 scripts/cluster.py up --mode $(MODE) --nodes $(NODES) $(if $(filter monitoring,$@),--monitoring)
+
+down reset: ## stop the cluster, reset also prompts before deleting data
+	python3 scripts/cluster.py $@ --mode $(MODE) --nodes $(NODES)

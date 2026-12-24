@@ -1,0 +1,15 @@
+cluster_id: panchdb-5
+node_id: 1
+data_dir: /data/db
+peer_listen: 0.0.0.0:7001
+client_listen: 0.0.0.0:8001
+metrics_listen: 0.0.0.0:9001
+fault_injection: true
+sync: always
+snapshot: {entries: 10000, log_bytes: 67108864, tail_entries: 1000}
+members:
+  - {id: 1, peer_address: "node1:7001", client_address: "node1:8001"}
+  - {id: 2, peer_address: "node2:7002", client_address: "node2:8002"}
+  - {id: 3, peer_address: "node3:7003", client_address: "node3:8003"}
+  - {id: 4, peer_address: "node4:7004", client_address: "node4:8004"}
+  - {id: 5, peer_address: "node5:7005", client_address: "node5:8005"}

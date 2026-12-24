@@ -1,0 +1,119 @@
+# Recreate with python3 scripts/topology.py
+name: panchdb5
+services:
+  node1:
+    image: panchdb:step-3
+    build: .
+    user: "65532:65532"
+    command: ["--config", "/node.yaml", "--init-if-empty"]
+    ports:
+      - "127.0.0.1:8001:8001"
+      - "127.0.0.1:9001:9001"
+    volumes:
+      - data1:/data
+      - ./deployments/compose-5/node1.yaml:/node.yaml:ro
+    healthcheck:
+      test: ["CMD", "/health", "127.0.0.1:8001"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  node2:
+    image: panchdb:step-3
+    build: .
+    user: "65532:65532"
+    command: ["--config", "/node.yaml", "--init-if-empty"]
+    ports:
+      - "127.0.0.1:8002:8002"
+      - "127.0.0.1:9002:9002"
+    volumes:
+      - data2:/data
+      - ./deployments/compose-5/node2.yaml:/node.yaml:ro
+    healthcheck:
+      test: ["CMD", "/health", "127.0.0.1:8002"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  node3:
+    image: panchdb:step-3
+    build: .
+    user: "65532:65532"
+    command: ["--config", "/node.yaml", "--init-if-empty"]
+    ports:
+      - "127.0.0.1:8003:8003"
+      - "127.0.0.1:9003:9003"
+    volumes:
+      - data3:/data
+      - ./deployments/compose-5/node3.yaml:/node.yaml:ro
+    healthcheck:
+      test: ["CMD", "/health", "127.0.0.1:8003"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  node4:
+    image: panchdb:step-3
+    build: .
+    user: "65532:65532"
+    command: ["--config", "/node.yaml", "--init-if-empty"]
+    ports:
+      - "127.0.0.1:8004:8004"
+      - "127.0.0.1:9004:9004"
+    volumes:
+      - data4:/data
+      - ./deployments/compose-5/node4.yaml:/node.yaml:ro
+    healthcheck:
+      test: ["CMD", "/health", "127.0.0.1:8004"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  node5:
+    image: panchdb:step-3
+    build: .
+    user: "65532:65532"
+    command: ["--config", "/node.yaml", "--init-if-empty"]
+    ports:
+      - "127.0.0.1:8005:8005"
+      - "127.0.0.1:9005:9005"
+    volumes:
+      - data5:/data
+      - ./deployments/compose-5/node5.yaml:/node.yaml:ro
+    healthcheck:
+      test: ["CMD", "/health", "127.0.0.1:8005"]
+      interval: 2s
+      timeout: 2s
+      retries: 15
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./deployments/monitoring/prometheus-5.yaml:/etc/prometheus/prometheus.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  grafana:
+    image: grafana/grafana:12.1.1
+    profiles: [monitoring]
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 1s
+      PROM_URL: http://prometheus:9090
+      BOARD_PATH: /boards
+    ports: ["127.0.0.1:3000:3000"]
+    volumes:
+      - ./deployments/monitoring/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./deployments/monitoring/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./deployments/monitoring/boards:/boards:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  data1: {}
+  data2: {}
+  data3: {}
+  data4: {}
+  data5: {}

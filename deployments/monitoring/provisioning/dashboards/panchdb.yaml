@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: PanchDB
+    type: file
+    options:
+      path: $BOARD_PATH
