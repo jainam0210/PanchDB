@@ -1,0 +1,11 @@
+--- a/internal/snapshot/store.go
++++ b/internal/snapshot/store.go
+@@ -115,7 +115,7 @@
+ 	s.mu.Unlock()
+ 	f, err := s.fs.Create(tmp)
+ 	if err == nil {
+-		err = s.finishFile(f, encode(f, p, body))
++		err = errors.Join(encode(f, p, body), f.Close())
+ 	}
+ 	s.mu.Lock()
+ 	defer s.mu.Unlock()

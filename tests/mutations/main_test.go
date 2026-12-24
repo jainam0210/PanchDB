@@ -18,7 +18,7 @@ func TestManifest(t *testing.T) {
 	}
 	defer f.Close()
 	list, err := catalogue(f)
-	if err != nil || len(list) != 16 {
+	if err != nil || len(list) != len(required) {
 		t.Fatal(err)
 	}
 	files, err := filepath.Glob("../sim/*_test.go")
@@ -56,7 +56,7 @@ func TestPatchInCopy(t *testing.T) {
 		}
 		return f
 	}
-	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs", "tests/sim"} {
+	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs", "deployments", "tests/sim"} {
 		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -65,22 +65,31 @@ func TestPatchInCopy(t *testing.T) {
 		put(name, "")
 	}
 	put("go.mod", "module example.org/fixture\n\ngo 1.27.5\n")
-	put("tests/sim/run_test.go", "package sim\nimport \"testing\"\nfunc TestSeeds(t *testing.T){if !safe {t.Fatal(\"unsafe\")}}\n")
+	put("tests/sim/run_test.go", `package sim
+import "testing"
+func TestRule(t *testing.T) { t.Run("sub", func(t *testing.T) { if !safe { t.Fatal("unsafe") } }) }
+func TestFaults(t *testing.T) { if !safe { t.Fatal("seed=7 nodes=3 profile=storm: rule broken") } }
+func TestOther(t *testing.T) { if !safe { panic("hides the tests after it") } }
+`)
 	original := "package sim\nconst safe = true\n"
 	source := put("tests/sim/run.go", original)
-	if err := trial(root, "", ""); err != nil {
+	if err := baseline(root, []string{"TestRule/sub"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ old, new, want string }{
-		{"true", "false", ""},
-		{"true", "!false", "survived"},
-		{"true", "missing", "build failure"},
-		{"false", "true", "apply"},
+	if err := baseline(root, []string{"TestGone"}); err == nil {
+		t.Fatal("missing detector went unnoticed")
+	}
+	for _, tc := range []struct{ old, new, detector, want string }{
+		{"true", "false", "TestRule/sub", ""},
+		{"true", "!false", "TestRule/sub", "survived"},
+		{"true", "false", "TestRule/gone", "did not run"},
+		{"true", "missing", "TestRule/sub", "build failure"},
+		{"false", "true", "TestRule/sub", "apply"},
 	} {
 		patch := put("sample.patch", "--- a/tests/sim/run.go\n+++ b/tests/sim/run.go\n@@ -2 +2 @@\n-const safe = "+tc.old+"\n+const safe = "+tc.new+"\n")
-		err := trial(root, patch, "TestSeeds")
-		if tc.want == "" && err != nil || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
-			t.Fatalf("want %q got %v", tc.want, err)
+		random, err := trial(root, patch, tc.detector, 10)
+		if tc.want == "" && (err != nil || random != "seed 7 (storm): rule broken") || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			t.Fatalf("want %q got %q, %v", tc.want, random, err)
 		}
 		data, err := os.ReadFile(source)
 		if err != nil || string(data) != original {
@@ -94,7 +103,7 @@ func TestInconclusive(t *testing.T) {
 		`{"Output":"panic: test timed out after 5m"}`,
 		`{"Action":"fail","Package":"fixture"}`,
 	} {
-		if _, err := result([]byte(event), errors.New("exit 1")); err == nil {
+		if _, err := parse([]byte(event), errors.New("exit 1")); err == nil {
 			t.Fatal("credited inconclusive result")
 		}
 	}
@@ -102,10 +111,10 @@ func TestInconclusive(t *testing.T) {
 
 func TestRejectUnrelatedFailure(t *testing.T) {
 	failures := []string{"example.org/fixture/tests/sim/TestSeeds", "example.org/fixture/tests/sim/TestDuplicateVoteExtra", "example.org/fixture/tests/other/TestDuplicateVote"}
-	if detected(failures, "TestDuplicateVote") {
+	if contains(failures, "TestDuplicateVote") {
 		t.Fatal("unrelated failure credited")
 	}
-	if !detected(append(failures, "example.org/fixture/tests/sim/TestDuplicateVote"), "TestDuplicateVote") {
+	if !contains(append(failures, "example.org/fixture/tests/sim/TestDuplicateVote"), "TestDuplicateVote") {
 		t.Fatal("expected detector missed")
 	}
 }

@@ -1,0 +1,20 @@
+--- a/internal/raft/election.go
++++ b/internal/raft/election.go
+@@ -148,7 +148,6 @@
+ func (c *Core) onPreVoteRequest(m PreVoteRequest) Message {
+ 	granted := c.role != Leader &&
+ 		m.Term > c.meta.Term &&
+-		c.upToDate(m.LastLogIndex, m.LastLogTerm) &&
+ 		c.sinceLeader >= c.cfg.ElectionTicksMin
+ 	if !granted {
+ 		return PreVoteResponse{Seq: m.Seq, Term: c.meta.Term}
+@@ -180,8 +179,7 @@
+ 		c.becomeFollower(m.Term, 0)
+ 	}
+ 	granted := m.Term == c.meta.Term &&
+-		(c.meta.VotedFor == 0 || c.meta.VotedFor == from) &&
+-		c.upToDate(m.LastLogIndex, m.LastLogTerm)
++		(c.meta.VotedFor == 0 || c.meta.VotedFor == from)
+ 	if granted {
+ 		// A candidate or leader voted for itself, so this node is a follower,
+ 		// or a pre-candidate, which gives up its attempt.

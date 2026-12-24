@@ -1,0 +1,20 @@
+--- a/internal/raft/read.go
++++ b/internal/raft/read.go
+@@ -34,7 +34,7 @@
+ // queueRead records the read index and assigns the next round. A round that was
+ // already sent is no use: its answers may be older than the read.
+ func (c *Core) queueRead(id RequestID) {
+-	c.reads = append(c.reads, pendingRead{id: id, index: c.commit, round: c.round + 1})
++	c.reads = append(c.reads, pendingRead{id: id, index: c.commit, round: max(c.round, 1)})
+ }
+ 
+ // releaseWaitingReads runs when the commit index moves.
+@@ -58,7 +58,7 @@
+ 			c.fx.Reads = append(c.fx.Reads, ReadResult{ID: c.reads[0].id, OK: true, Index: c.reads[0].index})
+ 			c.reads = c.reads[1:]
+ 		}
+-		if len(c.reads) == 0 || done < c.round {
++		if len(c.reads) == 0 || c.reads[len(c.reads)-1].round <= c.round && c.round > 0 {
+ 			return
+ 		}
+ 		c.round++

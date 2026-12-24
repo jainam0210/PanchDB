@@ -1,0 +1,12 @@
+--- a/internal/wal/meta.go
++++ b/internal/wal/meta.go
+@@ -87,7 +87,8 @@
+ }
+ 
+ func (m *metadata) store(next raft.Meta) error {
+-	err := m.replace(m.name, func(f vfs.File) error {
++	unsynced := disk{m.fs, SyncNever}
++	err := unsynced.replace(m.name, func(f vfs.File) error {
+ 		_, err := f.Write(encodeMeta(next))
+ 		return err
+ 	})

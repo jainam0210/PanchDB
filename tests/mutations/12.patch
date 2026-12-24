@@ -1,0 +1,10 @@
+--- a/internal/kv/image.go
++++ b/internal/kv/image.go
+@@ -28,6 +28,7 @@
+ // The body starts with version, session count and pair count. Session
+ // records contain the complete cached reply, including both variable fields.
+ func (s image) WriteTo(w io.Writer) (int64, error) {
++	s.sessions = nil
+ 	c := &counter{w: w}
+ 	out := bufio.NewWriter(c)
+ 	b := le.AppendUint32([]byte("PKV1"), uint32(len(s.sessions)))

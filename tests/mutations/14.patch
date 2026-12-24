@@ -1,0 +1,14 @@
+--- a/internal/wal/meta.go
++++ b/internal/wal/meta.go
+@@ -61,10 +61,7 @@
+ 	if err = errors.Join(err, f.Close()); err != nil {
+ 		return err
+ 	}
+-	if err = d.fs.Rename(tmp, name); err != nil {
+-		return err
+-	}
+-	return d.syncDir(path.Dir(name))
++	return d.fs.Rename(tmp, name)
+ }
+ 
+ type metadata struct {

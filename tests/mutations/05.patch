@@ -1,0 +1,11 @@
+--- a/internal/raft/replication.go
++++ b/internal/raft/replication.go
+@@ -202,7 +202,7 @@
+ 		assertf(e.Index == m.PrevLogIndex+1+uint64(i), "entry %d in place %d after %d", e.Index, i, m.PrevLogIndex)
+ 		// Entries we already have stay, and so does everything after them. A
+ 		// delayed shorter request must not shorten the log.
+-		if e.Index <= c.log.prevIndex || c.log.matches(e.Index, e.Term) {
++		if e.Index <= c.commit {
+ 			continue
+ 		}
+ 		if e.Index <= c.log.lastIndex() {

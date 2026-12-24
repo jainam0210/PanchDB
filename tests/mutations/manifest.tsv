@@ -12,6 +12,9 @@ id	rule	coverage	expected detector
 11	Let a stale failure lower nextIndex	directed	TestDelayedAppendFailure
 12	Omit sessions from the snapshot	directed	TestSnapshotSessionRetry
 13	Compact before the snapshot is durable	crash sweep	TestPowerLossAtEveryCall
-14	Omit the directory fsync after rename	crash sweep	TestVoteSyncCuts/directory
+14	Omit the directory fsync after a metadata or segment rename	crash sweep	TestVoteSyncCuts/directory
+14a	Omit the directory fsync after a snapshot rename	crash sweep	TestPowerLossAtEveryCall
+14b	Omit the directory fsync after a segment is created	crash sweep	TestAppendSyncCuts/directory
 15	Count the leader before its own sync	directed	TestLeaderWaitsForPersisted
 16	Compare CAS before proposing	directed	TestCASAtApply
+17	Ignore the echoed request term in replies to a leader	directed	TestOldTermReplies

@@ -1,0 +1,11 @@
+--- a/internal/raft/read.go
++++ b/internal/raft/read.go
+@@ -84,7 +84,7 @@
+ 		rounds = append(rounds, p.round)
+ 	}
+ 	slices.Sort(rounds)
+-	return rounds[len(rounds)-c.quorum]
++	return c.round
+ }
+ 
+ // failRead rejects a read. Step fills in the leader.

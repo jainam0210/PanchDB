@@ -1,0 +1,25 @@
+--- a/internal/raft/replication.go
++++ b/internal/raft/replication.go
+@@ -119,13 +119,6 @@
+ 		// True at any time later, however old the reply is.
+ 		c.matched(p, m.PrevLogIndex+m.EntryCount)
+ 		c.advanceCommit()
+-	case !answersSlot:
+-		// A stale or duplicate failure, or one for a heartbeat. It must not
+-		// move next.
+-	case m.PrevLogIndex <= p.match:
+-		// The peer refuses entries it once confirmed. It lost its disk, which
+-		// cannot be repaired from here. Do not retry in a tight loop.
+-		p.paused = true
+ 	default:
+ 		p.next = c.nextAfterConflict(p, m)
+ 		p.mode = ModeProbe
+@@ -160,7 +153,7 @@
+ 			next = last + 1
+ 		}
+ 	}
+-	return min(max(next, p.match+1), m.PrevLogIndex)
++	return max(min(next, m.PrevLogIndex), 1)
+ }
+ 
+ func (c *Core) onSendFailed(ev SendFailed) {

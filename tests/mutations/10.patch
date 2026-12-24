@@ -1,0 +1,11 @@
+--- a/internal/raft/read.go
++++ b/internal/raft/read.go
+@@ -29,7 +29,7 @@
+ 
+ // committedInTerm reports whether an entry of the current term is committed.
+ // Before that, a new leader may not know the newest committed entries.
+-func (c *Core) committedInTerm() bool { return c.log.term(c.commit) == c.meta.Term }
++func (c *Core) committedInTerm() bool { return true }
+ 
+ // queueRead records the read index and assigns the next round. A round that was
+ // already sent is no use: its answers may be older than the read.

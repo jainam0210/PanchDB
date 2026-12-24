@@ -1,4 +1,8 @@
-// Command mutations checks a fixed suite against one isolated copy per patch.
+// Command mutations checks that the suite notices when one rule is broken. Each
+// patch gets its own copy of the module. There the named detector runs alone and
+// must fail, so that a panic in some other test cannot stand in for it. Then the
+// random fault schedule runs alone, to report which seed finds the fault. That
+// part is information: a miss there does not fail the run.
 package main
 
 import (
@@ -6,15 +10,21 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 )
 
 type mutation struct{ ID, Rule, Coverage, Detector string }
+
+// SPEC section 14 lists 1 to 16. The owner added the variants of 14, and 17.
+var required = []string{"01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "14a", "14b", "15", "16", "17"}
 
 func catalogue(r io.Reader) ([]mutation, error) {
 	rd := csv.NewReader(r)
@@ -24,12 +34,12 @@ func catalogue(r io.Reader) ([]mutation, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(rows) != 17 || strings.Join(rows[0], "\t") != "id\trule\tcoverage\texpected detector" {
-		return nil, errors.New("expected header and 16 mutations")
+	if len(rows) != len(required)+1 || strings.Join(rows[0], "\t") != "id\trule\tcoverage\texpected detector" {
+		return nil, fmt.Errorf("expected header and %d mutations", len(required))
 	}
 	var list []mutation
 	for i, row := range rows[1:] {
-		if row[0] != fmt.Sprintf("%02d", i+1) || row[1] == "" || (row[2] != "directed" && row[2] != "crash sweep") || !strings.HasPrefix(row[3], "Test") {
+		if row[0] != required[i] || row[1] == "" || (row[2] != "directed" && row[2] != "crash sweep") || !strings.HasPrefix(row[3], "Test") {
 			return nil, fmt.Errorf("invalid mutation row %d", i+1)
 		}
 		list = append(list, mutation{row[0], row[1], row[2], row[3]})
@@ -49,7 +59,7 @@ func copyModule(root, dir string) error {
 			return err
 		}
 	}
-	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs"} {
+	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs", "deployments"} {
 		if err := os.CopyFS(filepath.Join(dir, name), os.DirFS(filepath.Join(root, name))); err != nil {
 			return err
 		}
@@ -59,7 +69,7 @@ func copyModule(root, dir string) error {
 func command(dir, name string, args ...string) *exec.Cmd {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(cmd.Environ(), "GOWORK=off", "SEED=")
+	cmd.Env = append(cmd.Environ(), "GOWORK=off", "SEED=", "SIM_SEEDS=", "SIM_BUDGET=")
 	return cmd
 }
 func apply(dir, file string) error {
@@ -72,13 +82,18 @@ func apply(dir, file string) error {
 
 type testEvent struct{ Action, Package, Test, Output string }
 
-// Require a failing named test. Build errors, timeouts, skipped simulations
-// and infrastructure failures provide no evidence that a mutant was caught.
-func result(data []byte, exit error) ([]string, error) {
+// report is what one run of the tests showed.
+type report struct {
+	failed, passed []string // package/test
+	output         string   // of the tests, without the JSON around it
+}
+
+// parse reads the test stream. Build errors, timeouts, skipped simulations and
+// infrastructure failures are errors: they show nothing about a mutant.
+func parse(data []byte, exit error) (report, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
-	var failed []string
-	var skipped bool
-	var ran bool
+	var r report
+	var output strings.Builder
 	for {
 		var e testEvent
 		err := d.Decode(&e)
@@ -86,88 +101,144 @@ func result(data []byte, exit error) ([]string, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("test stream: %w", err)
+			return r, fmt.Errorf("test stream: %w", err)
 		}
+		output.WriteString(e.Output)
 		if strings.Contains(e.Output, "test timed out after") || e.Action == "build-fail" {
-			return nil, errors.New("timeout or build failure")
+			return r, errors.New("timeout or build failure")
 		}
-		if strings.HasSuffix(e.Package, "/tests/sim") {
-			if e.Action == "skip" && e.Test != "" {
-				skipped = true
+		if e.Test == "" {
+			continue
+		}
+		switch e.Action {
+		case "skip":
+			if strings.HasSuffix(e.Package, "/tests/sim") {
+				return r, errors.New("simulation skipped")
 			}
-			if e.Action == "pass" && e.Test == "TestSeeds" {
-				ran = true
-			}
-		}
-		if e.Action == "fail" && e.Test != "" {
-			failed = append(failed, e.Package+"/"+e.Test)
+		case "fail":
+			r.failed = append(r.failed, e.Package+"/"+e.Test)
+		case "pass":
+			r.passed = append(r.passed, e.Package+"/"+e.Test)
 		}
 	}
-	if skipped {
-		return nil, errors.New("simulation skipped")
+	r.output = output.String()
+	if exit != nil && len(r.failed) == 0 {
+		return r, fmt.Errorf("suite failed without a named detector: %w", exit)
 	}
-	if exit != nil && len(failed) == 0 {
-		return nil, fmt.Errorf("suite failed without a named detector: %w", exit)
-	}
-	if exit == nil && !ran {
-		return nil, errors.New("seed suite did not run")
-	}
-	return failed, nil
+	return r, nil
 }
-func suite(dir string) ([]string, error) {
-	cmd := command(dir, "go", "test", "-json", "-count=1", "-timeout=5m", "./...")
+
+func goTest(dir string, env []string, args ...string) (report, error) {
+	cmd := command(dir, "go", append([]string{"test", "-json", "-count=1", "-timeout=20m"}, args...)...)
+	cmd.Env = append(cmd.Env, env...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, exit := cmd.Output()
-	failed, err := result(data, exit)
+	r, err := parse(data, exit)
 	if err != nil {
-		return nil, fmt.Errorf("%w\n%s\n%s", err, stderr.Bytes(), data)
+		return r, fmt.Errorf("%w\n%s\n%s", err, stderr.Bytes(), data)
 	}
-	return failed, nil
-}
-func detected(failed []string, expected string) bool {
-	for _, test := range failed {
-		if strings.HasSuffix(test, "/tests/sim/"+expected) {
-			return true
-		}
-	}
-	return false
+	return r, nil
 }
 
-func trial(root, patch, expected string) error {
-	dir, err := os.MkdirTemp("/tmp", "panchdb-mutation-")
+func contains(tests []string, name string) bool {
+	return slices.ContainsFunc(tests, func(test string) bool { return strings.HasSuffix(test, "/tests/sim/"+name) })
+}
+
+// only is a -run pattern for one test or subtest.
+func only(name string) string {
+	return "^" + strings.ReplaceAll(name, "/", "$/^") + "$"
+}
+
+// prepare makes a copy of the module with a patch, or without any.
+func prepare(root, patch string) (dir string, err error) {
+	if dir, err = os.MkdirTemp("", "panchdb-mutation-"); err != nil {
+		return "", err
+	}
+	if err = copyModule(root, dir); err == nil && patch != "" {
+		err = apply(dir, patch)
+	}
+	if err != nil {
+		return "", errors.Join(err, os.RemoveAll(dir))
+	}
+	return dir, nil
+}
+
+// baseline requires the whole suite to pass without a patch, each detector too.
+func baseline(root string, detectors []string) error {
+	dir, err := prepare(root, "")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	if err = copyModule(root, dir); err != nil {
-		return err
-	}
-	if patch != "" {
-		if err = apply(dir, patch); err != nil {
-			return err
-		}
-	}
-	failed, err := suite(dir)
+	r, err := goTest(dir, nil, "./...")
 	if err != nil {
 		return err
 	}
-	if patch == "" {
-		if len(failed) > 0 {
-			return fmt.Errorf("baseline failed: %v", failed)
+	if len(r.failed) > 0 {
+		return fmt.Errorf("baseline failed: %v", r.failed)
+	}
+	for _, d := range detectors {
+		if !contains(r.passed, d) {
+			return fmt.Errorf("%s did not run", d)
 		}
-		return nil
 	}
-	if len(failed) == 0 {
-		return errors.New("mutant survived")
-	}
-	if !detected(failed, expected) {
-		return fmt.Errorf("expected %s to fail, observed %v", expected, failed)
-	}
-	fmt.Printf("caught by %s\n", strings.Join(failed, ", "))
 	return nil
 }
-func run(root string) error {
+
+// detect runs only the named detector. It must run, and it must fail itself.
+func detect(dir, name string) error {
+	r, err := goTest(dir, nil, "-run", only(name), "./tests/sim")
+	switch {
+	case err != nil:
+		return err
+	case contains(r.failed, name):
+		return nil
+	case contains(r.passed, name):
+		return fmt.Errorf("mutant survived %s", name)
+	default:
+		return fmt.Errorf("%s did not run", name)
+	}
+}
+
+var seedFailure = regexp.MustCompile(`seed=(\d+) nodes=\d+ profile=(\w+): (.*)`)
+
+// search runs the random fault schedule alone and says which seed failed first.
+func search(dir string, seeds int) (string, error) {
+	r, err := goTest(dir, []string{fmt.Sprintf("SIM_SEEDS=1-%d", seeds)}, "-run", only("TestFaults"), "./tests/sim")
+	if err != nil {
+		return "", err
+	}
+	if contains(r.passed, "TestFaults") {
+		return fmt.Sprintf("not caught in seeds 1 to %d", seeds), nil
+	}
+	m := seedFailure.FindStringSubmatch(r.output)
+	if m == nil {
+		return "", errors.New("random schedule failed without naming a seed")
+	}
+	if strings.Contains(m[3], "inconclusive") {
+		return "", fmt.Errorf("inconclusive at seed %s", m[1])
+	}
+	return fmt.Sprintf("seed %s (%s): %s", m[1], m[2], m[3]), nil
+}
+
+func trial(root, patch, detector string, seeds int) (string, error) {
+	dir, err := prepare(root, patch)
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(dir)
+	err = detect(dir, detector)
+	random := "not searched"
+	if seeds > 0 {
+		var inconclusive error
+		random, inconclusive = search(dir, seeds)
+		err = errors.Join(err, inconclusive)
+	}
+	return random, err
+}
+
+func run(root string, seeds int, out io.Writer) error {
 	dir := filepath.Join(root, "tests", "mutations")
 	f, err := os.Open(filepath.Join(dir, "manifest.tsv"))
 	if err != nil {
@@ -178,31 +249,42 @@ func run(root string) error {
 	if err != nil {
 		return err
 	}
-	var missing []string
+	var missing, detectors []string
 	for _, m := range list {
 		if _, err = os.Stat(filepath.Join(dir, m.ID+".patch")); err != nil {
 			missing = append(missing, m.ID)
 		}
+		detectors = append(detectors, m.Detector)
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("missing patches for %s", strings.Join(missing, ", "))
 	}
-	if err = trial(root, "", ""); err != nil {
+	if err = baseline(root, detectors); err != nil {
 		return fmt.Errorf("clean suite: %w", err)
 	}
+	fmt.Fprintln(out, "clean suite passed")
 	var failures []error
 	for _, m := range list {
-		fmt.Printf("%s %s (expected %s)\n", m.ID, m.Rule, m.Detector)
-		if err = trial(root, filepath.Join(dir, m.ID+".patch"), m.Detector); err != nil {
+		random, err := trial(root, filepath.Join(dir, m.ID+".patch"), m.Detector, seeds)
+		if err != nil {
+			fmt.Fprintf(out, "%-3s FAILED  %s\n    by %s; random seeds alone: %s\n", m.ID, m.Rule, m.Detector, random)
 			failures = append(failures, fmt.Errorf("%s: %w", m.ID, err))
+			continue
 		}
+		fmt.Fprintf(out, "%-3s caught  %s\n    by %s; random seeds alone: %s\n", m.ID, m.Rule, m.Detector, random)
+	}
+	if len(failures) == 0 {
+		fmt.Fprintf(out, "all %d mutants caught by their named detectors\n", len(list))
 	}
 	return errors.Join(failures...)
 }
+
 func main() {
+	seeds := flag.Int("seeds", 1000, "random seeds to try per mutant, 0 for none")
+	flag.Parse()
 	root, err := os.Getwd()
 	if err == nil {
-		err = run(root)
+		err = run(root, *seeds, os.Stdout)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

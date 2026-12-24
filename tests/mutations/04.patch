@@ -1,0 +1,12 @@
+--- a/internal/wal/log.go
++++ b/internal/wal/log.go
+@@ -148,7 +148,8 @@
+ 	if err != nil {
+ 		return err
+ 	}
+-	if err = errors.Join(l.writeSync(f, b), f.Close()); err != nil {
++	_, err = f.Write(b)
++	if err = errors.Join(err, f.Close()); err != nil {
+ 		return err
+ 	}
+ 	s.frames = append(s.frames, frame{es[0].Index, s.size})

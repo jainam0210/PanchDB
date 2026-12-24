@@ -1,0 +1,11 @@
+--- a/internal/raft/replication.go
++++ b/internal/raft/replication.go
+@@ -51,7 +51,7 @@
+ 	}
+ 	slices.Sort(held)
+ 	n := held[len(held)-c.quorum]
+-	if n > c.commit && c.log.term(n) == c.meta.Term {
++	if n > c.commit {
+ 		c.commit = n
+ 		c.releaseWaitingReads()
+ 	}

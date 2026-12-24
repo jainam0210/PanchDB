@@ -1,0 +1,27 @@
+--- a/internal/raft/replication.go
++++ b/internal/raft/replication.go
+@@ -103,12 +103,11 @@
+ 		c.becomeFollower(m.Term, 0)
+ 		return
+ 	}
+-	if !c.answersThisLeader(m.RequestTerm) {
++	if c.role != Leader || m.Term != c.meta.Term {
+ 		return
+ 	}
+ 	p.sinceContact = 0
+ 	// Success or mismatch, the peer has recognised this leader at that round.
+-	assertf(m.ReadRound <= c.round, "node %d answered round %d, but the newest is %d", p.id, m.ReadRound, c.round)
+ 	p.round = max(p.round, m.ReadRound)
+ 	answersSlot := p.inflight != 0 && m.Seq == p.inflight
+ 	if answersSlot {
+--- a/internal/raft/snapshot.go
++++ b/internal/raft/snapshot.go
+@@ -36,7 +36,7 @@
+ 		c.becomeFollower(m.Term, 0)
+ 		return
+ 	}
+-	if !c.answersThisLeader(m.RequestTerm) {
++	if c.role != Leader || m.Term != c.meta.Term {
+ 		return
+ 	}
+ 	p.sinceContact = 0

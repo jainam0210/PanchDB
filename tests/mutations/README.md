@@ -1,31 +1,44 @@
 # Mutation catalogue
 
-Run `go run ./tests/mutations` from the module root after adding the reviewed
-patches `01.patch` through `16.patch` from the merged lanes. Each patch uses
-unified diff paths with an `a/` and a `b/` prefix. The runner requires GNU patch.
-Missing patches fail the run.
+`make mutants` breaks one rule at a time and checks that a test notices. It needs
+GNU patch. The last recorded run is in `tests/sim/results/mutants.txt`.
 
-The runner checks an unmodified copy first. Each mutation starts from a fresh
-copy of the current module under `/tmp`, with no Git metadata. It runs
-`go test -json -count=1 -timeout=5m ./...` with the default short seed set in
-`tests/sim/TestSeeds` and the named scenarios. An inherited SEED is cleared.
-The exact test or subtest in [manifest.tsv](manifest.tsv) must fail in
-`tests/sim`. Other failures alone earn no credit. A surviving mutant,
-build failure, skipped simulation or test timeout fails the run.
+[manifest.tsv](manifest.tsv) names the rule and the detector of each patch.
+Patches 01 to 16 are the list of SPEC section 14. 14a and 14b omit the directory
+sync at two other places, and 17 ignores the echoed request term.
 
-The manifest records expected coverage. Actual detection requires a run
-with the patches. No rule relies solely on the random schedules.
+The runner first requires the whole suite to pass on an unmodified copy. Each
+mutation then gets a fresh copy of the module in the temporary directory, without
+Git metadata, and two separate runs:
 
-- **01** uses Figure 8(c). The term-2 entry reaches a majority while the
-  term-4 no-op remains local. The leader must leave index 2 uncommitted.
-- **02** requests both pre-votes and votes with an older last term despite
-  a longer log, then a shorter log with the same last term. A fresh
-  candidate is the positive control.
-- **07** delivers three copies of one peer's grant to a five-member
-  candidate. Self plus that peer cannot form a majority in either round.
+1. The named detector alone. It must run and fail itself. A survivor, a build
+   failure, a skip or a timeout fails the run.
+2. TestFaults alone on seeds 1 to `MUTANT_SEEDS` (default 1000). The first seed
+   that fails is reported. A miss is reported too and does not fail the run.
 
-The vote sweep interrupts file sync and directory sync separately. The
-snapshot sweep also checks the reference run for durable readback before
-segment removal. The CAS scenario batches two proposals from separate
-sessions in the shared driver. A mutation confined to a future client RPC
-handler will also need coverage at that handler's boundary.
+Notes on some patches:
+
+- **02** removes the check from PreVote and from RequestVote, because either one
+  alone still stops most stale candidates.
+- **11** removes three guards. A stale failure is ignored, a failure at or below
+  `matchIndex` is ignored, and `nextIndex` has a floor above `matchIndex`. Each
+  alone is enough to hold the rule, so removing one changes nothing visible. A
+  low `nextIndex` only resends entries, which is safe. So random seeds find it
+  only through the check that `nextIndex` stays above `matchIndex`.
+- **15** marks a proposal as persisted when it is appended. Counting the end of
+  the log only in `advanceCommit` changes nothing visible, because peers receive
+  synced entries only. Random seeds cannot catch 15. The core counts too early
+  between two calls of Step, but the driver returns the commit, the replies and
+  the requests of a batch only after the last sync, and nothing if a sync fails.
+  A peer can confirm the entry only after it was sent, which is after the sync.
+  Only the order and size of requests within one batch change. The directed test
+  looks at the core between two steps.
+- **16** compares a CAS with the state before its batch, in the applier. The code
+  that proposes client requests does not exist yet. The mutation must be repeated
+  there.
+- **17** also removes the assertion on read rounds, so that the detector sees the
+  wrong read and not only a panic. With the assertion in place, the storm profile
+  runs into it within a few seeds.
+
+A patch must apply without fuzz. After a change near one, regenerate it from an
+edited copy with `diff -u`, with `a/` and `b/` before the paths.

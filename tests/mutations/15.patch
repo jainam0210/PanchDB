@@ -1,0 +1,11 @@
+--- a/internal/raft/replication.go
++++ b/internal/raft/replication.go
+@@ -10,6 +10,8 @@
+ 		return
+ 	}
+ 	e := c.appendNew(EntryCommand, ev.Data)
++	c.persisted = e.Index
++	c.advanceCommit()
+ 	c.fx.Proposals = append(c.fx.Proposals, ProposalResult{ID: ev.ID, Accepted: true, Index: e.Index, Term: e.Term})
+ }
+ 

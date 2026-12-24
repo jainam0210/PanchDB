@@ -1,0 +1,16 @@
+--- a/internal/raft/election.go
++++ b/internal/raft/election.go
+@@ -200,7 +200,12 @@
+ 	if c.role != Candidate || m.Term != c.meta.Term || !m.Granted {
+ 		return
+ 	}
+-	p.voted = true
++	for _, q := range c.peers {
++		if !q.voted {
++			q.voted = true
++			break
++		}
++	}
+ 	if c.votes() >= c.quorum {
+ 		c.becomeLeader()
+ 	}

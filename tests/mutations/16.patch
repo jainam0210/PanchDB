@@ -1,0 +1,25 @@
+--- a/internal/node/applier.go
++++ b/internal/node/applier.go
+@@ -66,7 +66,22 @@
+ 				return nil, err
+ 			}
+ 		}
++		// The comparison happens here, before any entry of the batch is applied.
++		codec, _ := kv.NewCodec()
++		matched := map[uint64]bool{}
+ 		for _, e := range item.Entries {
++			if cmd, err := codec.Decode(e.Data); err == nil && cmd.Type == kv.CmdCAS {
++				v, found, _ := a.sm.Get(cmd.Key)
++				matched[e.Index] = cmd.ExpectAbsent != found && (cmd.ExpectAbsent || string(v) == string(cmd.Expected))
++			}
++		}
++		for _, e := range item.Entries {
++			if matched[e.Index] {
++				cmd, _ := codec.Decode(e.Data)
++				v, found, _ := a.sm.Get(cmd.Key)
++				cmd.Expected, cmd.ExpectAbsent = v, !found
++				e.Data, _ = codec.Encode(cmd)
++			}
+ 			if e.Index <= a.covered {
+ 				continue
+ 			}

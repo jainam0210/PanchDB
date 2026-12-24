@@ -1,0 +1,11 @@
+--- a/internal/raft/replication.go
++++ b/internal/raft/replication.go
+@@ -214,7 +214,7 @@
+ 	}
+ 	// The log is known to equal the leader's only through the last entry of
+ 	// this request. What follows may be a leftover that the leader will replace.
+-	c.commit = max(c.commit, min(m.LeaderCommit, m.PrevLogIndex+uint64(len(m.Entries))))
++	c.commit = max(c.commit, min(m.LeaderCommit, c.log.lastIndex()))
+ 	resp.Success = true
+ 	return resp
+ }

@@ -1,0 +1,12 @@
+--- a/internal/wal/log.go
++++ b/internal/wal/log.go
+@@ -139,9 +139,6 @@
+ 		if err = errors.Join(l.writeSync(f, segmentHeader(seq, s.prev)), f.Close()); err != nil {
+ 			return err
+ 		}
+-		if err = l.syncDir(l.opts.Dir); err != nil {
+-			return err
+-		}
+ 		l.segments = append(l.segments, s)
+ 	}
+ 	f, err := l.fs.OpenAppend(s.name)
