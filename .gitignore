@@ -1,2 +1,31 @@
+# Local agent state
 .handoff/
 .specstory/
+
+# Node data directories
+/data/
+/data-*/
+/.data/
+*.panchdata/
+
+# Binaries
+/bin/
+/dist/
+/panchd
+/panchctl
+/panchbench
+*.exe
+*.test
+
+# Coverage and profiles
+/coverage/
+coverage.*
+*.cover
+*.coverprofile
+*.prof
+*.pprof
+*.trace
+
+# Tool scratch
+/.cache/
+*.tmp
