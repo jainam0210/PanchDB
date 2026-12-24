@@ -111,8 +111,6 @@ type Options struct {
 // Open removes temporary files, and loads and verifies the newest snapshot. A
 // damaged newest snapshot matches ErrCorrupt and the node must not start: the
 // log before it may be gone, and falling back to an older one could hide that.
-//
-// Not implemented yet. It belongs to the storage lane.
 func Open(fs vfs.FS, opts Options) (Store, error) {
-	return nil, ErrNotImplemented
+	return openStore(fs, opts)
 }
