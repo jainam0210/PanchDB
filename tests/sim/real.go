@@ -1,8 +1,9 @@
 package sim
 
 import (
+	"crypto/sha256"
 	"errors"
-	"math/rand/v2"
+	"io"
 
 	"github.com/jainam0210/PanchDB/internal/kv"
 	"github.com/jainam0210/PanchDB/internal/node"
@@ -12,13 +13,8 @@ import (
 	"github.com/jainam0210/PanchDB/internal/wal"
 )
 
-// This file is compiled but not run. It drives a node through the contracts the
-// way the simulator must, so that an interface change which breaks the simulator
-// fails the build. The simulator step replaces it.
-var _ = []any{boot, (*simNode).step, (*simNode).takeSnapshot, (*simNode).receiveSnapshot, crashAndRestart}
-
 type simNode struct {
-	fs      vfs.CrashFS
+	codec   kv.Codec
 	storage *node.Storage
 	driver  *node.Driver
 	applier *node.Applier
@@ -27,7 +23,7 @@ type simNode struct {
 
 // boot starts a node on whatever files exist, for the first time or after a
 // crash. It may itself crash at any filesystem call.
-func boot(fs vfs.CrashFS, cfg raft.Config, opts node.StorageOptions) (*simNode, error) {
+func boot(fs vfs.CrashFS, cfg raft.Config, opts node.StorageOptions) (backend, error) {
 	st, err := node.OpenStorage(fs, opts)
 	if err != nil {
 		return nil, err
@@ -61,18 +57,48 @@ func boot(fs vfs.CrashFS, cfg raft.Config, opts node.StorageOptions) (*simNode, 
 	if err != nil {
 		return nil, err
 	}
-	return &simNode{fs: fs, storage: st, driver: d, applier: a, sm: sm}, nil
+	return &simNode{codec: codec, storage: st, driver: d, applier: a, sm: sm}, nil
 }
 
-// step gives a batch of events to the node. The simulator then schedules the
-// sends as future Recv or SendFailed events, and checks its invariants.
-func (n *simNode) step(events ...raft.Event) (node.Output, []node.Applied, raft.Status, error) {
+func (n *simNode) process(events ...raft.Event) (node.Output, []node.Applied, error) {
 	out, err := n.driver.Process(events)
 	if err != nil {
-		return node.Output{}, nil, raft.Status{}, err // vfs.ErrCrashed after a crash
+		return out, nil, err
 	}
 	applied, err := n.applier.Apply(out.Apply)
-	return out, applied, n.driver.Status(), err
+	if err != nil {
+		// A successful driver batch may still be interrupted during Restore.
+		// Nothing has been released to the simulated clients or peers yet.
+		return node.Output{}, nil, err
+	}
+	return out, applied, nil
+}
+func (n *simNode) view() (view, error) {
+	b := n.storage.Log.Bounds()
+	v := view{Status: n.driver.Status(), prev: b.Prev, applied: n.sm.Applied().Index}
+	if b.Last.Index > b.Prev.Index {
+		entries, err := n.storage.Log.Entries(b.Prev.Index+1, b.Last.Index)
+		if err != nil {
+			return view{}, err
+		}
+		v.log = entries
+	}
+	h := sha256.New()
+	if _, err := n.sm.Image().WriteTo(h); err != nil {
+		return view{}, err
+	}
+	copy(v.image[:], h.Sum(nil))
+	return v, nil
+}
+func (n *simNode) encode(cmd kv.Command) ([]byte, error) { return n.codec.Encode(cmd) }
+func (n *simNode) get(key []byte) ([]byte, bool)         { v, ok, _ := n.sm.Get(key); return v, ok }
+func (n *simNode) raw(req raft.SnapshotRequest) ([]byte, error) {
+	r, _, err := n.storage.Snapshots.OpenRaw(wal.Position{Index: req.LastIncludedIndex, Term: req.LastIncludedTerm})
+	if err != nil {
+		return nil, err
+	}
+	data, err := io.ReadAll(r)
+	return data, errors.Join(err, r.Close())
 }
 
 // takeSnapshot does the worker's job. The simulator may run other steps between
@@ -87,7 +113,7 @@ func (n *simNode) takeSnapshot() (raft.Event, error) {
 }
 
 // receiveSnapshot does the transport's job on the receiving side.
-func (n *simNode) receiveSnapshot(from raft.NodeID, req raft.SnapshotRequest, file []byte) (raft.Event, error) {
+func (n *simNode) receiveSnapshot(from raft.NodeID, call uint64, req raft.SnapshotRequest, file []byte) (raft.Event, error) {
 	pos := wal.Position{Index: req.LastIncludedIndex, Term: req.LastIncludedTerm}
 	s, err := n.storage.Snapshots.Stage(pos, int64(len(file)))
 	if err != nil {
@@ -101,24 +127,5 @@ func (n *simNode) receiveSnapshot(from raft.NodeID, req raft.SnapshotRequest, fi
 		return nil, err
 	}
 	req.Staged = uint64(id)
-	return raft.Recv{From: from, Call: 1, Msg: req}, nil
-}
-
-// crashAndRestart crashes at filesystem call number at while work runs, drops
-// the node, and boots from the surviving files.
-func crashAndRestart(n *simNode, at uint64, rng *rand.Rand, cfg raft.Config, opts node.StorageOptions, work func() error) (*simNode, error) {
-	n.fs.SetInjector(func(op vfs.Op) vfs.Fault {
-		if op.N == at {
-			return vfs.FaultCrashDuring
-		}
-		return vfs.FaultNone
-	})
-	if err := work(); !n.fs.Crashed() {
-		return n, err
-	}
-	survivor, err := n.fs.Restart(rng)
-	if err != nil {
-		return nil, err
-	}
-	return boot(survivor, cfg, opts)
+	return raft.Recv{From: from, Call: call, Msg: req}, nil
 }
