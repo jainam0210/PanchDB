@@ -1,0 +1,17 @@
+id	rule	coverage	expected detector
+01	Commit an older-term entry by counting replicas	directed	TestFigure8
+02	Skip the candidate log freshness check	directed	TestStaleCandidate
+03	Reply to a vote before syncing	crash sweep	TestVoteSyncCuts/file
+04	Skip the log fsync	directed	TestAppendSyncBeforeReply
+05	Truncate on any overlapping append	directed	TestDelayedShorterAppend
+06	Use local log end to bound follower commit	directed	TestDelayedShorterAppend
+07	Count duplicate votes	directed	TestDuplicateVote
+08	Serve a read without a quorum round	directed	TestIsolatedLeaderRead
+09	Let an already-sent round confirm a read	directed	TestReadNeedsFreshRound
+10	Serve a read before the no-op commits	directed	TestReadWaitsForNoOp
+11	Let a stale failure lower nextIndex	directed	TestDelayedAppendFailure
+12	Omit sessions from the snapshot	directed	TestSnapshotSessionRetry
+13	Compact before the snapshot is durable	crash sweep	TestPowerLossAtEveryCall
+14	Omit the directory fsync after rename	crash sweep	TestVoteSyncCuts/directory
+15	Count the leader before its own sync	directed	TestLeaderWaitsForPersisted
+16	Compare CAS before proposing	directed	TestCASAtApply
