@@ -177,26 +177,20 @@ type Recovery struct {
 // It finishes all checks before it changes or deletes any segment, so after
 // ErrCorrupt every segment is as it was.
 // Recovery may itself crash at any call, and must then succeed on the next try.
-//
-// Not implemented yet. It belongs to the storage lane.
 func OpenLog(fs vfs.FS, opts LogOptions) (Log, Recovery, error) {
-	return nil, Recovery{}, ErrNotImplemented
+	return recoverLog(fs, opts)
 }
 
 // CreateMeta writes the first metadata file of a new node, with the zero Meta.
 // It fails if one exists.
-//
-// Not implemented yet. It belongs to the storage lane.
 func CreateMeta(fs vfs.FS, dir string, sync SyncMode) (MetaStore, error) {
-	return nil, ErrNotImplemented
+	return createMeta(fs, dir, sync)
 }
 
 // OpenMeta reads the metadata file in dir. A missing file or bad checksum
 // matches ErrCorrupt: treating it as new would forget a vote.
-//
-// Not implemented yet. It belongs to the storage lane.
 func OpenMeta(fs vfs.FS, dir string, sync SyncMode) (MetaStore, error) {
-	return nil, ErrNotImplemented
+	return openMeta(fs, dir, sync)
 }
 
 var _ io.Closer = Log(nil)
