@@ -10,6 +10,12 @@ import (
 	"github.com/jainam0210/PanchDB/internal/pb"
 )
 
+// MaxMessageBytes bounds every message between a client and a server, in both
+// directions. Both set it explicitly, because gRPC receives only 4 MiB by
+// default. The largest command and the largest stored pair have 16 MiB, and the
+// rest is room for framing.
+const MaxMessageBytes = 16<<20 + 1<<20
+
 // Code returns the gRPC code used for a reason.
 func Code(r pb.ErrorReason) codes.Code {
 	switch r {

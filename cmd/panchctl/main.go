@@ -11,14 +11,18 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/jainam0210/PanchDB/pkg/client"
 )
 
-// Exit codes (SPEC section 11). Still to come with the commands: 3 for a missing
-// key or a CAS mismatch, 4 for an uncertain write, 5 for an unavailable cluster.
+// Exit codes (SPEC section 11).
 const (
-	exitOK      = 0
-	exitFailure = 1 // definitely failed
-	exitUsage   = 2
+	exitOK          = 0
+	exitFailure     = 1 // definitely failed
+	exitUsage       = 2
+	exitNoMatch     = 3 // key not found, or CAS mismatch
+	exitUncertain   = 4 // a write that may have been applied
+	exitUnavailable = 5
 )
 
 // exitError carries an exit code. Any other error from cobra is a usage error.
@@ -30,11 +34,29 @@ type exitError struct {
 func (e *exitError) Error() string { return e.err.Error() }
 func (e *exitError) Unwrap() error { return e.err }
 
+// clientError chooses the exit code for an error of the client library.
+func clientError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, client.ErrUncertain):
+		return &exitError{exitUncertain, err}
+	case errors.Is(err, client.ErrUnavailable):
+		return &exitError{exitUnavailable, err}
+	default:
+		return &exitError{exitFailure, err}
+	}
+}
+
 type options struct {
 	endpoints   []string
 	timeout     time.Duration
 	output      string
 	consistency string
+}
+
+var consistencies = map[string]client.Consistency{
+	"linearizable": client.Linearizable, "log": client.Log, "stale": client.Stale,
 }
 
 func (o *options) validate() error {
@@ -52,7 +74,7 @@ func (o *options) validate() error {
 	if !slices.Contains([]string{"text", "json"}, o.output) {
 		return fmt.Errorf("--output is %q, want text or json", o.output)
 	}
-	if !slices.Contains([]string{"linearizable", "log", "stale"}, o.consistency) {
+	if _, ok := consistencies[o.consistency]; !ok {
 		return fmt.Errorf("--consistency is %q, want linearizable, log or stale", o.consistency)
 	}
 	return nil
@@ -80,8 +102,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 func newRoot() *cobra.Command {
 	var o options
 	root := &cobra.Command{
-		Use:               "panchctl",
-		Short:             "Command-line client of PanchDB",
+		Use:   "panchctl",
+		Short: "Command-line client of PanchDB",
+		Long: `Command-line client of PanchDB.
+
+Exit codes: 0 success, 1 definite failure, 2 wrong usage, 3 key not found or
+CAS mismatch, 4 uncertain write, 5 cluster or node unavailable.`,
 		SilenceErrors:     true,
 		SilenceUsage:      true,
 		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
@@ -92,32 +118,8 @@ func newRoot() *cobra.Command {
 	f.DurationVar(&o.timeout, "timeout", 5*time.Second, "deadline for the whole command, with retries")
 	f.StringVar(&o.output, "output", "text", "text or json")
 	f.StringVar(&o.consistency, "consistency", "linearizable", "for reads: linearizable, log or stale")
-
-	leaf := func(use, short string, args cobra.PositionalArgs) *cobra.Command {
-		return &cobra.Command{Use: use, Short: short, Args: args, RunE: func(c *cobra.Command, _ []string) error {
-			return &exitError{exitFailure, fmt.Errorf("%s is not implemented yet", c.CommandPath())}
-		}}
-	}
-	fault := &cobra.Command{
-		Use: "fault", Short: "Inject network faults into one node", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error { return errors.New("fault needs a subcommand: set or clear") },
-	}
-	fault.AddCommand(
-		leaf("set", "Set the fault between a node and one peer", cobra.NoArgs),
-		leaf("clear", "Remove all faults of a node", cobra.NoArgs),
-	)
-	root.AddCommand(
-		leaf("put KEY VALUE", "Store a value", cobra.ExactArgs(2)),
-		leaf("get KEY", "Read a value", cobra.ExactArgs(1)),
-		leaf("delete KEY", "Delete a key", cobra.ExactArgs(1)),
-		leaf("cas KEY EXPECTED NEW", "Replace a value if it equals EXPECTED", cobra.RangeArgs(2, 3)),
-		leaf("batch", "Apply several puts and deletes atomically", cobra.ArbitraryArgs),
-		leaf("scan [PREFIX]", "List keys with a prefix", cobra.MaximumNArgs(1)),
-		leaf("status", "Show each node's own view of its state", cobra.NoArgs),
-		leaf("members", "List the configured members", cobra.NoArgs),
-		leaf("leader", "Show the leader", cobra.NoArgs),
-		leaf("snapshot", "Take a snapshot on one node", cobra.NoArgs),
-		fault,
-	)
+	root.AddCommand(dataCommands(&o)...)
+	root.AddCommand(clusterCommands(&o)...)
+	root.AddCommand(faultCommand(&o))
 	return root
 }

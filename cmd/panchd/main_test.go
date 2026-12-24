@@ -2,10 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/jainam0210/PanchDB/tests/testnet"
 )
 
 func TestRun(t *testing.T) {
@@ -26,13 +31,64 @@ func TestRun(t *testing.T) {
 		"both init flags": {[]string{"--config", good, "--init", "--init-if-empty"}, exitUsage, "init-if-empty"},
 		"missing file":    {[]string{"--config", bad + "x"}, exitFailure, "no such file"},
 		"unknown field":   {[]string{"--config", bad}, exitFailure, "cluster_idd"},
-		"valid config":    {[]string{"--config", good}, exitFailure, "not implemented yet"},
+		"bad log level":   {[]string{"--config", good, "--log-level", "loud"}, exitUsage, "--log-level"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			if code := run(tc.args, &out, &errOut); code != tc.code || !strings.Contains(errOut.String(), tc.want) {
+			if code := run(context.Background(), tc.args, &out, &errOut); code != tc.code || !strings.Contains(errOut.String(), tc.want) {
 				t.Fatalf("exit %d, stderr %q; want %d and %q", code, errOut.String(), tc.code, tc.want)
 			}
 		})
+	}
+}
+
+// cancelOn cancels a context when a text is written.
+type cancelOn struct {
+	mu     sync.Mutex
+	text   string
+	cancel context.CancelFunc
+	bytes.Buffer
+}
+
+func (w *cancelOn) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if bytes.Contains(p, []byte(w.text)) {
+		w.cancel()
+	}
+	return w.Buffer.Write(p)
+}
+
+func TestLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	peer, client := testnet.Reserve(t), testnet.Reserve(t)
+	file := filepath.Join(dir, "node.yaml")
+	text := fmt.Sprintf("cluster_id: test\nnode_id: 1\ndata_dir: %s\npeer_listen: %s\nclient_listen: %s\nmembers:\n  - {id: 1, peer_address: %q, client_address: %q}\n",
+		filepath.Join(dir, "data"), peer, client, peer, client)
+	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for i, step := range []struct {
+		flag string
+		code int
+		want string
+	}{
+		{"", exitFailure, "--init"}, // an empty directory is refused
+		{"--init", exitOK, `"stopped"`},
+		{"--init", exitFailure, "already holds a node"},
+		{"--init-if-empty", exitOK, "unsafe"},
+		{"", exitOK, `"new":false`},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		out := &cancelOn{text: `"serving"`, cancel: cancel}
+		args := []string{"--config", file}
+		if step.flag != "" {
+			args = append(args, step.flag)
+		}
+		code := run(ctx, args, out, out)
+		cancel()
+		if code != step.code || !strings.Contains(out.String(), step.want) {
+			t.Fatalf("start %d with %q: exit %d, want %d and %q in\n%s", i, step.flag, code, step.code, step.want, out.String())
+		}
 	}
 }

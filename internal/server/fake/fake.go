@@ -25,9 +25,6 @@ import (
 	"github.com/jainam0210/PanchDB/internal/server/apierr"
 )
 
-// MaxMessageBytes fits the largest valid request with room for its framing.
-const MaxMessageBytes = 4 << 20
-
 // Method names a KV call for a Rule.
 type Method string
 
@@ -157,7 +154,7 @@ func (s *Server) Start(addr string) (actual string, stop func(), err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	g := grpc.NewServer(grpc.MaxRecvMsgSize(MaxMessageBytes), grpc.MaxSendMsgSize(1<<30))
+	g := grpc.NewServer(grpc.MaxRecvMsgSize(apierr.MaxMessageBytes), grpc.MaxSendMsgSize(apierr.MaxMessageBytes))
 	s.Register(g)
 	done := make(chan struct{})
 	go func() {

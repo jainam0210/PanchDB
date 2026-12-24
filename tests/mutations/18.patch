@@ -1,0 +1,20 @@
+--- a/internal/transport/convert.go
++++ b/internal/transport/convert.go
+@@ -49,7 +49,7 @@
+ 
+ func appendResponseToPB(h *pb.PeerHeader, m raft.AppendResponse) *pb.AppendEntriesResponse {
+ 	return &pb.AppendEntriesResponse{
+-		Header: h, Seq: m.Seq, Term: m.Term, RequestTerm: m.RequestTerm, Success: m.Success,
++		Header: h, Seq: m.Seq, Term: m.Term, RequestTerm: 0, Success: m.Success,
+ 		PrevLogIndex: m.PrevLogIndex, EntryCount: m.EntryCount, ReadRound: m.ReadRound,
+ 		ConflictTerm: m.ConflictTerm, ConflictIndex: m.ConflictIndex, LastLogIndex: m.LastLogIndex,
+ 	}
+@@ -65,7 +65,7 @@
+ 
+ func snapshotResponseToPB(h *pb.PeerHeader, m raft.SnapshotResponse) *pb.InstallSnapshotResponse {
+ 	return &pb.InstallSnapshotResponse{
+-		Header: h, Seq: m.Seq, Term: m.Term, RequestTerm: m.RequestTerm,
++		Header: h, Seq: m.Seq, Term: m.Term, RequestTerm: 0,
+ 		Success: m.Success, LastIncludedIndex: m.LastIncludedIndex,
+ 	}
+ }

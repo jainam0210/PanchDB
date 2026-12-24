@@ -100,6 +100,13 @@ mutants: ## break each rule in a copy and check that its test notices
 	@mkdir -p $(SIM_RESULTS)
 	@go run ./tests/mutations -seeds $(MUTANT_SEEDS) | tee $(SIM_RESULTS)/mutants.txt
 
+E2E_SEED ?= 1
+
+e2e: ## test real processes; E2E_SEED=n sets the first seed, E2E_RACE=1 builds them with -race
+	@mkdir -p bin/e2e
+	@PANCHDB_E2E=1 E2E_DIR=$(CURDIR)/bin/e2e E2E_SEED=$(E2E_SEED) \
+	go test -count=1 -v -parallel 4 -timeout $(TEST_TIMEOUT) ./tests/integration | grep -v '^=== '
+
 CHECKS := fmt-check vet lint tidy-check docs-check proto-check unit race sim
 
 check: $(TOOLS_STAMP) ## everything CI runs; must pass before every commit
@@ -109,7 +116,7 @@ check: $(TOOLS_STAMP) ## everything CI runs; must pass before every commit
 # --- later steps ------------------------------------------------------------
 # These fail until they exist, so that nobody mistakes them for a pass.
 
-e2e bench demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8:
+bench demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8:
 	@echo "make $@: not implemented yet" >&2; exit 1
 
 .PHONY: demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8

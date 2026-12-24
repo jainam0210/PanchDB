@@ -32,9 +32,15 @@ clean suite passed
 14b caught  Omit the directory fsync after a segment is created
     by TestAppendSyncCuts/directory; random seeds alone: seed 1 (mixed): revive: node 5: node: open storage: wal: corrupt: gap after snapshot
 15  caught  Count the leader before its own sync
-    by TestLeaderWaitsForPersisted; random seeds alone: not caught in seeds 1 to 5000
+    by TestLeaderWaitsForPersisted; random seeds alone: not caught in seeds 1 to 1000
 16  caught  Compare CAS before proposing
     by TestCASAtApply; random seeds alone: seed 1 (mixed): recv 4->3 raft.AppendRequest seq=85: node 3: state-machine safety: different images at 13
+16a caught  Compare CAS in the request handler
+    by TestCompetingCompareAndSwap; random seeds alone: not searched, the simulator does not run this code
 17  caught  Ignore the echoed request term in replies to a leader
     by TestOldTermReplies; random seeds alone: seed 971 (storm): client history non-linearizable
-all 19 mutants caught by their named detectors
+18  caught  Drop the request term from the peer protocol mapping
+    by TestEveryFieldCrossesTheWire; random seeds alone: not searched, the simulator does not run this code
+19  caught  Serve a read before its index is applied
+    by TestReadWaitsForTheApplier; random seeds alone: not searched, the simulator does not run this code
+all 22 mutants caught by their named detectors

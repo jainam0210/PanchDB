@@ -63,6 +63,10 @@ type Snapshot struct {
 	Entries     uint64 `yaml:"entries"`
 	LogBytes    int64  `yaml:"log_bytes"`
 	TailEntries uint64 `yaml:"tail_entries"`
+	// MaxIncomingBytes bounds a snapshot received from a peer. It must be above
+	// the expected data size: otherwise a follower that needs a snapshot can
+	// never catch up.
+	MaxIncomingBytes int64 `yaml:"max_incoming_bytes"`
 }
 
 // Limits holds the request limits that the leader checks before proposing.
@@ -72,6 +76,9 @@ type Limits struct {
 	BatchOps         int `yaml:"batch_ops"`
 	BatchBytes       int `yaml:"batch_bytes"`
 	PendingProposals int `yaml:"pending_proposals"`
+	// GroupCommitEvents is the most events that share one fsync. 1 turns group
+	// commit off.
+	GroupCommitEvents int `yaml:"group_commit_events"`
 }
 
 // Values of Config.Sync.
@@ -112,11 +119,11 @@ func Default() Config {
 			ElectionTimeoutMin: Duration(500 * time.Millisecond),
 			ElectionTimeoutMax: Duration(1000 * time.Millisecond),
 		},
-		Snapshot: Snapshot{Entries: 10_000, LogBytes: 64 << 20, TailEntries: 1_000},
+		Snapshot: Snapshot{Entries: 10_000, LogBytes: 64 << 20, TailEntries: 1_000, MaxIncomingBytes: 1 << 30},
 		Limits: Limits{
 			KeyBytes: l.MaxKeyBytes, ValueBytes: l.MaxValueBytes,
 			BatchOps: l.MaxBatchOps, BatchBytes: l.MaxBatchBytes,
-			PendingProposals: 4096,
+			PendingProposals: 4096, GroupCommitEvents: 1024,
 		},
 		Sync: SyncAlways,
 	}
@@ -216,8 +223,8 @@ func (c Config) Validate() error {
 
 	errs = append(errs, c.Timing.validate()...)
 
-	if c.Snapshot.Entries == 0 || c.Snapshot.LogBytes <= 0 {
-		bad("snapshot: entries and log_bytes must be positive")
+	if c.Snapshot.Entries == 0 || c.Snapshot.LogBytes <= 0 || c.Snapshot.MaxIncomingBytes <= 0 {
+		bad("snapshot: entries, log_bytes and max_incoming_bytes must be positive")
 	}
 	for _, l := range []struct {
 		name string
@@ -226,6 +233,7 @@ func (c Config) Validate() error {
 		{"key_bytes", c.Limits.KeyBytes}, {"value_bytes", c.Limits.ValueBytes},
 		{"batch_ops", c.Limits.BatchOps}, {"batch_bytes", c.Limits.BatchBytes},
 		{"pending_proposals", c.Limits.PendingProposals},
+		{"group_commit_events", c.Limits.GroupCommitEvents},
 	} {
 		if l.v <= 0 {
 			bad("limits: %s must be positive", l.name)

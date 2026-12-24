@@ -224,7 +224,7 @@ Not covered: Byzantine nodes, disks that lie about fsync, loss of a majority's d
 - Write to a temporary file, fsync, rename, fsync the directory, **read back and verify**, and only then compact. The core decides how far, and emits `CompactTo`. Keep a tail of 1,000 entries so slightly slow followers do not need a snapshot. Delete only whole segments.
 - InstallSnapshot is a client-streaming RPC with bounded chunks. The receiver writes a temporary file, syncs and verifies it, then gives the core one `Recv` whose InstallSnapshot request names this staged file. If the core emits `Install`, the driver first makes the staged file the current snapshot, durably, and then changes the log. Otherwise the driver deletes the staged file.
 - The core ignores a snapshot at or below its `commitIndex`. If the log contains the snapshot's last (index, term), it keeps the suffix. Otherwise it discards the whole log.
-- An incoming snapshot has a size limit, by default 1 GiB. A larger one is refused with an error, before or while it is received, and the current snapshot, the log and the state stay as they are. The limit applies to received files only, so a cluster whose snapshots outgrow it cannot bring back a follower that needs one.
+- An incoming snapshot has a size limit, by default 1 GiB. A larger one is refused with an error, before or while it is received, and the current snapshot, the log and the state stay as they are. The limit applies to received files only, so a cluster whose snapshots outgrow it cannot bring back a follower that needs one. **Set it (`snapshot.max_incoming_bytes`) above the expected data size on every node.** A node whose own snapshot exceeds its limit logs an error and counts it in a metric, but keeps the snapshot and goes on.
 - State-machine replacement is atomic to readers. The follower acknowledges only after everything is durable.
 - One snapshot transfer per peer at a time, with a deadline.
 
@@ -276,7 +276,7 @@ Admin:    SetFault, ClearFaults, TriggerSnapshot
 - Listen addresses default to loopback. In Compose, ports are published on `127.0.0.1` only.
 - The leader hint is a **node ID**. The client maps it to an address from its own endpoint list, because a container's internal address is not reachable from the host.
 
-Config (YAML): cluster ID, node ID, data directory, listen and peer addresses, timings, snapshot thresholds, sync mode, metrics address, fault injection. Unknown fields are errors.
+Config (YAML): cluster ID, node ID, data directory, listen and peer addresses, timings, snapshot thresholds and incoming limit, request limits, group-commit size, sync mode, metrics address, fault injection. Unknown fields are errors.
 
 ## 11. Client library and CLI
 
