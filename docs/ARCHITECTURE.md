@@ -1,6 +1,6 @@
 # Architecture
 
-Only the Raft core is described so far. Later steps add the other sections.
+This file describes the Raft core, the runtime around it, the peer transport, the client services and the client library. Later steps add the other sections.
 
 ## Raft core
 
@@ -76,3 +76,65 @@ Differences from the figure, all required by SPEC section 5: a timeout starts a 
 | A peer that needs a compacted entry gets one snapshot transfer at a time | `replicate`, `sendSnapshot` | `TestSnapshotMode`, `TestSnapshotTransferFails` |
 
 `TestRandomNetwork` also runs clusters of 1, 3 and 5 cores under seeded faults, and checks election safety, log matching, leader completeness, state-machine safety and read freshness. It simulates the effects of the driver, not files; the simulator of SPEC section 13 covers those.
+
+## Runtime
+
+`internal/node` runs the synchronous `Driver` and `Applier` in goroutines. The ordering rules stay in those two, which the simulator tests. The goroutines only move work between them.
+
+```text
+ clients ──► proposals, reads ─┐                    ┌─► requests to peers
+ peers ────► messages ─────────┼─► event loop ──────┤
+ ticker ───► tick ─────────────┘   (Driver: sync)   └─► apply queue ─► applier ─► waiters, readers
+                                                                          │
+                                                                          └─► snapshot worker (one at a time)
+```
+
+| File | Holds |
+|---|---|
+| `node.go` | `Open`, `Start`, `Stop`, `Propose`, `Barrier`, `Status` |
+| `loop.go` | the event loop, group commit, handlers for the transport |
+| `apply_loop.go` | the queue to the applier, the snapshot worker |
+| `waiters.go` | pending proposals, the applied index that readers wait for |
+| `observe.go`, `metrics.go` | timing of appends and syncs, the metrics interface |
+
+**A write.** `Propose` takes one of the `pending_proposals` slots, or fails with `OVERLOADED`. The loop collects everything that is waiting into one batch, and the driver syncs it once. The waiter is registered under its index and term before the batch is applied. If the applier reaches that index with the same term, the caller gets the stored result. With another term, the proposal was replaced (`PROPOSAL_DROPPED`). If leadership is lost first, the outcome is `OUTCOME_UNKNOWN`.
+
+**A linearizable read.** `Barrier` gets a read index from the core, which needs a quorum round that started after the read, and then waits until the applier has reached that index. Only then does the handler read the map. In `log` mode the read commits a `BARRIER` entry instead.
+
+**Shutdown.** New work is refused, the loop stops, the waiters are ended, the transport closes, the applier and the snapshot worker end, and the storage is closed last. A write that was never proposed ends as `SHUTTING_DOWN`, any other as `OUTCOME_UNKNOWN`. A fatal error takes the same path, and `cmd/panchd` ends the process with exit code 1.
+
+| Property | Test |
+|---|---|
+| A read waits for a slow applier | `TestReadWaitsForTheApplier` (node) |
+| Pending proposals and a follower's backlog are bounded | `TestPendingProposalsAreBounded`, `TestFollowerBacklog` (node) |
+| Stopping during writes, snapshots and elections neither hangs nor leaks | `TestShutdownRaces` (node), `TestStopUnderLoad` (server) |
+| A failed sync stops the node | `TestFailedSyncStopsTheNode` (node) |
+| A snapshot above the incoming limit is reported | `TestSnapshotAboveTheIncomingLimit` (node) |
+
+## Peer transport
+
+`internal/transport` has one sender goroutine per peer. It takes requests from a bounded queue and starts up to 16 calls. Each request ends once: with a response, or with `SendFailed` for a full queue, a fault, a deadline, a missing snapshot or shutdown. Snapshots go through a client stream in chunks of 256 KiB. The receiver writes, syncs and verifies a staged file before the core hears of it.
+
+Before a request reaches the core, the transport checks cluster, sender, addressee and that entries are contiguous, because the core treats a malformed message as a fatal error. Faults are applied in the same place for requests, chunks and replies. `TestEveryFieldCrossesTheWire` sends every message with every field set, which catches a field that the mapping forgets.
+
+## Client services and library
+
+The handlers in `internal/server` check limits, encode a command and propose it. They never look at the state to decide a write; in particular, CAS is compared at apply time (`TestCompetingCompareAndSwap`). Both linearizable read modes pass the same table of tests.
+
+`pkg/client` keeps a pool of sessions with one outstanding write each. All attempts of a write use the same session and sequence. The outcome depends on all attempts, not on the last one:
+
+| Attempts so far | Final failure | Result |
+|---|---|---|
+| each refused by PanchDB with a definite reason | invalid | `ErrInvalid` |
+| | overloaded | `ErrOverloaded` |
+| | no leader until the deadline | `ErrUnavailable` |
+| | session expired | a new session, and the write starts over |
+| one ended without such a reason, or with `OUTCOME_UNKNOWN` | any | `ErrUncertain` |
+
+A write that is retried within a live session takes effect at most once.
+
+## Tests with real processes
+
+`make e2e` builds `panchd` and `panchctl` and runs `tests/integration`: restarts and failover under load, an isolated leader that is frozen while it is replaced, a follower that needs a snapshot, a lost reply, linearizability under random faults, and the memory budget. The raw measurement behind the memory limit is in `tests/integration/results/memory.txt`.
+
+These tests use `kill -9`, which does not test a power loss: the page cache survives it. Only the simulator drops data that was not synced. The random runs are not a schedule that replays exactly. A seed fixes the calls and faults, not how the processes interleave.
