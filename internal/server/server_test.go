@@ -366,6 +366,10 @@ func TestWritesAndSessions(t *testing.T) {
 			return err
 		},
 		"empty batch": func() error { _, err := l.Batch(ctx, &pb.BatchRequest{Id: id(s, 9)}); return err },
+		"too many operations": func() error {
+			_, err := l.Batch(ctx, &pb.BatchRequest{Id: id(s, 9), Ops: make([]*pb.BatchOp, 129)})
+			return err
+		},
 		"empty operation": func() error {
 			_, err := l.Batch(ctx, &pb.BatchRequest{Id: id(s, 9), Ops: []*pb.BatchOp{{}}})
 			return err
@@ -547,5 +551,79 @@ func TestStopUnderLoad(t *testing.T) {
 				return false
 			}
 		})
+	}
+}
+
+// A status reply must not contradict itself, however fast the state moves on.
+func TestStatusIsConsistent(t *testing.T) {
+	c := newCluster(t, 1, nil)
+	id, m := c.leader(0)
+	ctx := t.Context()
+	done := make(chan error, 1)
+	go func() {
+		var err error
+		for i := 0; i < 1000 && err == nil; i++ {
+			_, err = m.srv.RegisterSession(ctx, &pb.RegisterSessionRequest{})
+		}
+		done <- err
+	}()
+	for replies := 0; ; replies++ {
+		s, err := m.srv.Status(ctx, &pb.StatusRequest{})
+		must(t, err)
+		if applied := s.GetHeader().GetAppliedIndex(); applied > s.GetCommitIndex() || s.GetCommitIndex() > s.GetLastLogIndex() {
+			t.Fatalf("reply %d: applied %d, commit %d, last %d", replies, applied, s.GetCommitIndex(), s.GetLastLogIndex())
+		}
+		if s.GetRole() != pb.Role_ROLE_LEADER || s.GetHeader().GetLeaderHint() != id {
+			t.Fatalf("reply %d: role %s, but the leader is %d", replies, s.GetRole(), s.GetHeader().GetLeaderHint())
+		}
+		select {
+		case err := <-done:
+			must(t, err)
+			return
+		default:
+		}
+	}
+}
+
+// While leaders change, the role of a reply must fit its leader and its term: a
+// node that leads names itself as the leader, and no other node does. Each node is
+// asked without a pause, because a wrong pair exists only at the moment of a change.
+func TestStatusRoleBelongsToItsTerm(t *testing.T) {
+	c := newCluster(t, 3, nil)
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	for id, m := range c.members {
+		wg.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				s, err := m.srv.Status(context.Background(), &pb.StatusRequest{})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if h := s.GetHeader(); (s.GetRole() == pb.Role_ROLE_LEADER) != (h.GetLeaderHint() == id) {
+					t.Errorf("node %d is %s in term %d, but its leader is %d", id, s.GetRole(), h.GetTerm(), h.GetLeaderHint())
+					return
+				}
+			}
+		})
+	}
+	defer wg.Wait()
+	defer close(stop)
+	for range 15 {
+		old, m := c.leader(0)
+		for peer := range c.members {
+			if peer != old {
+				_, err := m.SetFault(t.Context(), &pb.SetFaultRequest{Fault: &pb.PeerFault{PeerId: peer, BlockOutbound: true, BlockInbound: true}})
+				must(t, err)
+			}
+		}
+		c.leader(old)
+		_, err := m.ClearFaults(t.Context(), &pb.ClearFaultsRequest{})
+		must(t, err)
 	}
 }

@@ -23,7 +23,10 @@ import (
 
 // header describes this node. applied is the state behind the reply.
 func (s *Server) header(applied uint64) *pb.ResponseHeader {
-	st := s.node.Status()
+	return s.headerOf(s.node.Status(), applied)
+}
+
+func (s *Server) headerOf(st node.Status, applied uint64) *pb.ResponseHeader {
 	return &pb.ResponseHeader{NodeId: s.cfg.NodeID, Term: st.Meta.Term, AppliedIndex: applied, LeaderHint: uint64(st.Leader)}
 }
 
@@ -150,6 +153,9 @@ func (s *Server) CompareAndSwap(ctx context.Context, q *pb.CompareAndSwapRequest
 
 // Batch implements pb.KVServer.
 func (s *Server) Batch(ctx context.Context, q *pb.BatchRequest) (*pb.BatchResponse, error) {
+	if limit := s.cfg.Limits.BatchOps; len(q.GetOps()) > limit {
+		return nil, s.invalid(fmt.Errorf("invalid request: batch has more than %d operations", limit)) // see codec
+	}
 	c := kv.Command{Type: kv.CmdBatch, Session: q.GetId().GetSessionId(), Sequence: q.GetId().GetSequence()}
 	for i, op := range q.GetOps() {
 		switch o := op.GetOp().(type) {

@@ -17,6 +17,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/jainam0210/PanchDB/internal/kv"
+	"github.com/jainam0210/PanchDB/internal/node"
 )
 
 // Config is the configuration of one node.
@@ -126,7 +127,7 @@ func Default() Config {
 		Limits: Limits{
 			KeyBytes: l.MaxKeyBytes, ValueBytes: l.MaxValueBytes,
 			BatchOps: l.MaxBatchOps, BatchBytes: l.MaxBatchBytes,
-			PendingProposals: 4096, PendingBytes: 64 << 20, GroupCommitEvents: 1024,
+			PendingProposals: node.MaxPendingProposals, PendingBytes: 64 << 20, GroupCommitEvents: 1024,
 		},
 		Sync: SyncAlways,
 	}
@@ -241,6 +242,9 @@ func (c Config) Validate() error {
 		if l.v <= 0 {
 			bad("limits: %s must be positive", l.name)
 		}
+	}
+	if c.Limits.PendingProposals > node.MaxPendingProposals {
+		bad("limits: pending_proposals is %d, the most is %d", c.Limits.PendingProposals, node.MaxPendingProposals)
 	}
 	if c.Sync != SyncAlways && c.Sync != SyncNever {
 		bad("sync is %q, want %q or %q", c.Sync, SyncAlways, SyncNever)

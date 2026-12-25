@@ -28,16 +28,20 @@ type WriteResult struct {
 
 // Put stores a value.
 func (c *Client) Put(ctx context.Context, key, value []byte) (WriteResult, error) {
-	r, err := write(ctx, c, len(key)+len(value), func(ctx context.Context, kv pb.KVClient, id *pb.WriteId) (*pb.PutResponse, error) {
-		return kv.Put(ctx, &pb.PutRequest{Id: id, Key: key, Value: value})
+	q := &pb.PutRequest{Key: key, Value: value}
+	r, err := write(ctx, c, q, func(ctx context.Context, kv pb.KVClient, id *pb.WriteId) (*pb.PutResponse, error) {
+		q.Id = id
+		return kv.Put(ctx, q)
 	})
 	return WriteResult{info(r.GetHeader()), r.GetExisted()}, err
 }
 
 // Delete removes a key. A missing key is not an error.
 func (c *Client) Delete(ctx context.Context, key []byte) (WriteResult, error) {
-	r, err := write(ctx, c, len(key), func(ctx context.Context, kv pb.KVClient, id *pb.WriteId) (*pb.DeleteResponse, error) {
-		return kv.Delete(ctx, &pb.DeleteRequest{Id: id, Key: key})
+	q := &pb.DeleteRequest{Key: key}
+	r, err := write(ctx, c, q, func(ctx context.Context, kv pb.KVClient, id *pb.WriteId) (*pb.DeleteResponse, error) {
+		q.Id = id
+		return kv.Delete(ctx, q)
 	})
 	return WriteResult{info(r.GetHeader()), r.GetExisted()}, err
 }
@@ -70,22 +74,22 @@ type SwapResult struct {
 // empty. It compares values, so it does not notice that a value was changed and
 // changed back in between.
 func (c *Client) CompareAndSwap(ctx context.Context, key, expected, value []byte) (SwapResult, error) {
-	return c.swap(ctx, len(expected), &pb.CompareAndSwapRequest{
+	return c.swap(ctx, &pb.CompareAndSwapRequest{
 		Key: key, NewValue: value, Expectation: &pb.CompareAndSwapRequest_ExpectedValue{ExpectedValue: expected},
 	})
 }
 
 // PutIfAbsent stores value if the key does not exist.
 func (c *Client) PutIfAbsent(ctx context.Context, key, value []byte) (SwapResult, error) {
-	return c.swap(ctx, 0, &pb.CompareAndSwapRequest{
+	return c.swap(ctx, &pb.CompareAndSwapRequest{
 		Key: key, NewValue: value, Expectation: &pb.CompareAndSwapRequest_ExpectAbsent{ExpectAbsent: true},
 	})
 }
 
-func (c *Client) swap(ctx context.Context, expected int, q *pb.CompareAndSwapRequest) (SwapResult, error) {
-	size := len(q.GetKey()) + len(q.GetNewValue()) + expected
-	r, err := write(ctx, c, size, func(ctx context.Context, kv pb.KVClient, id *pb.WriteId) (*pb.CompareAndSwapResponse, error) {
-		return kv.CompareAndSwap(ctx, &pb.CompareAndSwapRequest{Id: id, Key: q.GetKey(), NewValue: q.GetNewValue(), Expectation: q.GetExpectation()})
+func (c *Client) swap(ctx context.Context, q *pb.CompareAndSwapRequest) (SwapResult, error) {
+	r, err := write(ctx, c, q, func(ctx context.Context, kv pb.KVClient, id *pb.WriteId) (*pb.CompareAndSwapResponse, error) {
+		q.Id = id
+		return kv.CompareAndSwap(ctx, q)
 	})
 	return SwapResult{info(r.GetHeader()), r.GetSwapped(), Current(r.GetCurrentState()), r.GetCurrentValue()}, err
 }
@@ -107,10 +111,11 @@ type BatchResult struct {
 // Batch applies puts and deletes in order and atomically: readers see all of
 // them or none.
 func (c *Client) Batch(ctx context.Context, ops []Op) (BatchResult, error) {
-	size := 0
+	if len(ops) > c.opts.MaxBatchOps {
+		return BatchResult{}, fmt.Errorf("%w: batch has %d operations, the limit is %d", ErrInvalid, len(ops), c.opts.MaxBatchOps)
+	}
 	list := make([]*pb.BatchOp, len(ops))
 	for i, op := range ops {
-		size += len(op.Key) + len(op.Value)
 		if !op.Delete {
 			list[i] = &pb.BatchOp{Op: &pb.BatchOp_Put{Put: &pb.BatchPut{Key: op.Key, Value: op.Value}}}
 			continue
@@ -120,8 +125,10 @@ func (c *Client) Batch(ctx context.Context, ops []Op) (BatchResult, error) {
 		}
 		list[i] = &pb.BatchOp{Op: &pb.BatchOp_Delete{Delete: &pb.BatchDelete{Key: op.Key}}}
 	}
-	r, err := write(ctx, c, size, func(ctx context.Context, kv pb.KVClient, id *pb.WriteId) (*pb.BatchResponse, error) {
-		return kv.Batch(ctx, &pb.BatchRequest{Id: id, Ops: list})
+	q := &pb.BatchRequest{Ops: list}
+	r, err := write(ctx, c, q, func(ctx context.Context, kv pb.KVClient, id *pb.WriteId) (*pb.BatchResponse, error) {
+		q.Id = id
+		return kv.Batch(ctx, q)
 	})
 	return BatchResult{info(r.GetHeader()), r.GetExisted()}, err
 }
@@ -168,8 +175,9 @@ func (c *Client) Get(ctx context.Context, key []byte, consistency Consistency) (
 	if err != nil {
 		return GetResult{}, err
 	}
-	r, err := read(ctx, c, func(ctx context.Context, kv pb.KVClient) (*pb.GetResponse, error) {
-		return kv.Get(ctx, &pb.GetRequest{Key: key, Consistency: mode})
+	q := &pb.GetRequest{Key: key, Consistency: mode}
+	r, err := read(ctx, c, q, func(ctx context.Context, kv pb.KVClient) (*pb.GetResponse, error) {
+		return kv.Get(ctx, q)
 	})
 	return GetResult{info(r.GetHeader()), r.GetFound(), r.GetValue(), r.GetStale()}, err
 }
@@ -200,16 +208,17 @@ type ScanResult struct {
 }
 
 // Scan reads the keys with a prefix. The result is one consistent state.
-func (c *Client) Scan(ctx context.Context, q ScanRequest) (ScanResult, error) {
-	mode, err := q.Consistency.pb()
+func (c *Client) Scan(ctx context.Context, s ScanRequest) (ScanResult, error) {
+	mode, err := s.Consistency.pb()
 	if err != nil {
 		return ScanResult{}, err
 	}
-	if q.Limit < 0 || q.Limit > 1<<30 {
-		return ScanResult{}, fmt.Errorf("%w: scan limit %d", ErrInvalid, q.Limit)
+	if s.Limit < 0 || s.Limit > 1<<30 {
+		return ScanResult{}, fmt.Errorf("%w: scan limit %d", ErrInvalid, s.Limit)
 	}
-	r, err := read(ctx, c, func(ctx context.Context, kv pb.KVClient) (*pb.ScanResponse, error) {
-		return kv.Scan(ctx, &pb.ScanRequest{Prefix: q.Prefix, StartAfter: q.StartAfter, Limit: uint32(q.Limit), Consistency: mode})
+	q := &pb.ScanRequest{Prefix: s.Prefix, StartAfter: s.StartAfter, Limit: uint32(s.Limit), Consistency: mode}
+	r, err := read(ctx, c, q, func(ctx context.Context, kv pb.KVClient) (*pb.ScanResponse, error) {
+		return kv.Scan(ctx, q)
 	})
 	result := ScanResult{Info: info(r.GetHeader()), More: r.GetMore(), Stale: r.GetStale()}
 	for _, p := range r.GetPairs() {

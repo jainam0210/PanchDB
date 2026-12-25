@@ -15,6 +15,8 @@ import (
 
 	"go.uber.org/goleak"
 
+	"github.com/jainam0210/PanchDB/internal/pb"
+	"github.com/jainam0210/PanchDB/internal/server/apierr"
 	"github.com/jainam0210/PanchDB/internal/server/fake"
 	"github.com/jainam0210/PanchDB/tests/testnet"
 )
@@ -169,6 +171,30 @@ func TestOutcomesOfAWrite(t *testing.T) {
 	}
 }
 
+// Once an attempt may have had an effect, no later answer makes the write definite,
+// whatever its reason is. The fake has no action for some of the reasons.
+func TestOnceUncertainAlwaysUncertain(t *testing.T) {
+	lost := []error{context.DeadlineExceeded, apierr.New(pb.ErrorReason_ERROR_REASON_OUTCOME_UNKNOWN, nil, "lost")}
+	for _, first := range lost {
+		for reason := range pb.ErrorReason_name {
+			ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+			c := &Client{nodes: []endpoint{{}}, idle: []*session{{id: 3}}, opts: Options{AttemptTimeout: time.Second, MaxRequestBytes: 1000}}
+			calls := 0
+			_, err := write(ctx, c, &pb.PutRequest{}, func(context.Context, pb.KVClient, *pb.WriteId) (*pb.PutResponse, error) {
+				if calls++; calls == 1 {
+					return nil, first
+				}
+				cancel() // the caller gives up after the second answer
+				return nil, apierr.New(pb.ErrorReason(reason), nil, "later")
+			})
+			cancel()
+			if calls != 2 || !errors.Is(err, ErrUncertain) {
+				t.Errorf("%v, then %s: %v after %d calls", first, pb.ErrorReason(reason), err, calls)
+			}
+		}
+	}
+}
+
 func TestReadsAreNeverUncertain(t *testing.T) {
 	s, addr := startFake(t, 1)
 	c := connect(t, short, addr)
@@ -234,6 +260,44 @@ func TestSkipsNodesThatAreDown(t *testing.T) {
 	}
 }
 
+// A request that no node would read is refused at once and never sent. The node
+// here is down, so an attempt would end in ErrUnavailable or ErrUncertain.
+func TestOversizedRequestsAreNotSent(t *testing.T) {
+	big := make([]byte, 3<<20)
+	raised := func(o *Options) { o.MaxBatchOps, o.MaxRequestBytes = 200, 4<<20 }
+	calls := map[string]func(*Client) error{
+		"put":           func(c *Client) error { _, err := c.Put(ctx, k, big); return err },
+		"delete":        func(c *Client) error { _, err := c.Delete(ctx, big); return err },
+		"swap":          func(c *Client) error { _, err := c.CompareAndSwap(ctx, k, big, v); return err },
+		"put if absent": func(c *Client) error { _, err := c.PutIfAbsent(ctx, k, big); return err },
+		"get":           func(c *Client) error { _, err := c.Get(ctx, big, Linearizable); return err },
+		"scan":          func(c *Client) error { _, err := c.Scan(ctx, ScanRequest{Prefix: big}); return err },
+		"scan start":    func(c *Client) error { _, err := c.Scan(ctx, ScanRequest{StartAfter: big}); return err },
+		"batch of bytes": func(c *Client) error {
+			_, err := c.Batch(ctx, []Op{{Key: k, Value: big}})
+			return err
+		},
+		"batch of operations": func(c *Client) error { _, err := c.Batch(ctx, make([]Op, 129)); return err },
+	}
+	down := testnet.Reserve(t)
+	for name, call := range calls {
+		if err := call(connect(t, short, down)); !errors.Is(err, ErrInvalid) || errors.Is(err, ErrUncertain) {
+			t.Errorf("%s gave %v", name, err)
+		}
+		// With other limits it is sent, or at least a session is asked for.
+		if err := call(connect(t, func(o *Options) { short(o); raised(o) }, down)); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("%s gave %v with raised limits", name, err)
+		}
+	}
+	// The ID is part of the request.
+	exact := connect(t, func(o *Options) { short(o); o.MaxRequestBytes = 100 }, down)
+	for size, want := range map[int]error{100 - idBytes - 5: ErrUnavailable, 100 - idBytes - 4: ErrInvalid} {
+		if _, err := exact.Put(ctx, k, make([]byte, size)); !errors.Is(err, want) {
+			t.Errorf("a value of %d bytes gave %v, want %v", size, err, want)
+		}
+	}
+}
+
 // The deadline of the caller counts, and a canceled call that may have been sent
 // is uncertain.
 func TestCallerContext(t *testing.T) {
@@ -288,7 +352,7 @@ func TestCloseAndBadOptions(t *testing.T) {
 	if _, err := c.Get(ctx, k, Linearizable); !errors.Is(err, ErrClosed) {
 		t.Errorf("got %v", err)
 	}
-	for _, o := range []Options{{}, {Endpoints: []string{addr, "nonsense"}}, {Endpoints: []string{addr}, Timeout: -1}} {
+	for _, o := range []Options{{}, {Endpoints: []string{addr, "nonsense"}}, {Endpoints: []string{addr}, Timeout: -1}, {Endpoints: []string{addr}, MaxBatchOps: -1}} {
 		if _, err := New(o); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%+v gave %v", o, err)
 		}

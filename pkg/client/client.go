@@ -30,7 +30,9 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/proto"
 
+	"github.com/jainam0210/PanchDB/internal/kv"
 	"github.com/jainam0210/PanchDB/internal/pb"
 	"github.com/jainam0210/PanchDB/internal/server/apierr"
 )
@@ -54,6 +56,10 @@ const (
 	defaultAttemptTimeout = 2 * time.Second
 	minBackoff            = 25 * time.Millisecond
 	maxBackoff            = 400 * time.Millisecond
+
+	// idBytes is the most that a pb.WriteId adds to a request: a tag and a length,
+	// and two numbers with a tag each.
+	idBytes = 2 + 2*(1+10)
 )
 
 // Options configures New.
@@ -67,6 +73,17 @@ type Options struct {
 	// up the whole deadline. It must be longer than the election timeout of the
 	// cluster. The default is 2 s.
 	AttemptTimeout time.Duration
+	// MaxBatchOps and MaxRequestBytes are the most operations in one batch and the
+	// largest encoded request that the client sends. A larger one is ErrInvalid at
+	// once. A node cannot say why it refuses a request that it does not even read,
+	// so the client could only take that for an unknown outcome.
+	//
+	// The defaults are those of the servers. Set them only for a cluster with other
+	// limits in its configuration: MaxBatchOps to limits.batch_ops, and
+	// MaxRequestBytes to the larger of limits.key_bytes plus twice
+	// limits.value_bytes, and limits.batch_bytes plus 20 bytes for each operation.
+	MaxBatchOps     int
+	MaxRequestBytes int
 }
 
 // Client talks to one cluster. It is safe for concurrent use.
@@ -110,9 +127,16 @@ func New(opts Options) (*Client, error) {
 	if opts.AttemptTimeout == 0 {
 		opts.AttemptTimeout = defaultAttemptTimeout
 	}
-	if opts.Timeout < 0 || opts.AttemptTimeout < 0 {
-		return nil, fmt.Errorf("%w: a timeout is negative", ErrInvalid)
+	if opts.MaxBatchOps == 0 {
+		opts.MaxBatchOps = kv.DefaultLimits().MaxBatchOps
 	}
+	if opts.MaxRequestBytes == 0 {
+		opts.MaxRequestBytes = apierr.MaxRequestBytes(kv.DefaultLimits())
+	}
+	if opts.Timeout < 0 || opts.AttemptTimeout < 0 || opts.MaxBatchOps < 0 || opts.MaxRequestBytes < 0 {
+		return nil, fmt.Errorf("%w: a timeout or limit is negative", ErrInvalid)
+	}
+	opts.MaxRequestBytes = min(opts.MaxRequestBytes, apierr.MaxMessageBytes)
 	c := &Client{opts: opts, byID: map[uint64]int{}}
 	for _, address := range opts.Endpoints {
 		conn, err := dial(address)
@@ -309,9 +333,21 @@ func (c *Client) withTimeout(ctx context.Context) (context.Context, context.Canc
 	return context.WithTimeout(ctx, c.opts.Timeout)
 }
 
+// checkSize refuses a request that is too large, before anything is sent.
+func (c *Client) checkSize(q proto.Message, more int) error {
+	if size := proto.Size(q) + more; size > c.opts.MaxRequestBytes {
+		return fmt.Errorf("%w: the request has %d bytes, the limit is %d", ErrInvalid, size, c.opts.MaxRequestBytes)
+	}
+	return nil
+}
+
 // read runs a call that changes nothing. Whether an attempt was received does
-// not matter, so its failure is never uncertain.
-func read[R reply](ctx context.Context, c *Client, call func(context.Context, pb.KVClient) (R, error)) (R, error) {
+// not matter, so its failure is never uncertain. q is the request that call sends.
+func read[R reply](ctx context.Context, c *Client, q proto.Message, call func(context.Context, pb.KVClient) (R, error)) (R, error) {
+	if err := c.checkSize(q, 0); err != nil {
+		var none R
+		return none, err
+	}
 	ctx, cancel := c.withTimeout(ctx)
 	defer cancel()
 	a := &attempts{c: c, ctx: ctx}
@@ -323,12 +359,12 @@ func read[R reply](ctx context.Context, c *Client, call func(context.Context, pb
 	return resp, nil
 }
 
-// write runs a write in a session of its own.
-func write[R reply](ctx context.Context, c *Client, size int, call func(context.Context, pb.KVClient, *pb.WriteId) (R, error)) (R, error) {
+// write runs a write in a session of its own. q is the request that call sends,
+// before call adds the ID.
+func write[R reply](ctx context.Context, c *Client, q proto.Message, call func(context.Context, pb.KVClient, *pb.WriteId) (R, error)) (R, error) {
 	var none R
-	if size > apierr.MaxMessageBytes-1<<20 {
-		// gRPC would refuse it without saying that it was never sent.
-		return none, fmt.Errorf("%w: the request has %d bytes", ErrInvalid, size)
+	if err := c.checkSize(q, idBytes); err != nil {
+		return none, err
 	}
 	ctx, cancel := c.withTimeout(ctx)
 	defer cancel()
@@ -368,8 +404,9 @@ func (c *Client) session(ctx context.Context) (*session, error) {
 		return s, nil
 	}
 	c.mu.Unlock()
-	r, err := read(ctx, c, func(ctx context.Context, kv pb.KVClient) (*pb.RegisterSessionResponse, error) {
-		return kv.RegisterSession(ctx, &pb.RegisterSessionRequest{})
+	q := &pb.RegisterSessionRequest{}
+	r, err := read(ctx, c, q, func(ctx context.Context, kv pb.KVClient) (*pb.RegisterSessionResponse, error) {
+		return kv.RegisterSession(ctx, q)
 	})
 	if err != nil {
 		return nil, err

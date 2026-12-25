@@ -160,7 +160,7 @@ func (s *Server) Start(addr string) (actual string, stop func(), err error) {
 	if err != nil {
 		return "", nil, err
 	}
-	g := grpc.NewServer(grpc.MaxRecvMsgSize(apierr.MaxMessageBytes), grpc.MaxSendMsgSize(apierr.MaxMessageBytes))
+	g := grpc.NewServer(grpc.MaxRecvMsgSize(apierr.MaxRequestBytes(s.opts.Limits)), grpc.MaxSendMsgSize(apierr.MaxMessageBytes))
 	s.Register(g)
 	done := make(chan struct{})
 	go func() {

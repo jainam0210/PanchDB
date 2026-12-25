@@ -26,10 +26,14 @@ var modes = map[raft.PeerMode]pb.PeerMode{
 
 // Status implements pb.ClusterServer.
 func (s *Server) Status(context.Context, *pb.StatusRequest) (*pb.StatusResponse, error) {
-	st, m := s.node.Status(), s.node.Machine()
-	sizes := m.Stats()
+	// The applied index comes first and the rest from one status after it. The loop
+	// publishes a commit index before the entries up to it can be applied, so the
+	// status covers what was applied before.
+	m := s.node.Machine()
+	applied, sizes := m.Applied().Index, m.Stats()
+	st := s.node.Status()
 	resp := &pb.StatusResponse{
-		Header: s.headerNow(), ClusterId: s.cfg.ClusterID, Role: roles[st.Role],
+		Header: s.headerOf(st, applied), ClusterId: s.cfg.ClusterID, Role: roles[st.Role],
 		CommitIndex: st.CommitIndex, LastLogIndex: st.LastIndex, LastLogTerm: st.LastTerm,
 		SnapshotIndex: st.SnapshotIndex, SnapshotTerm: st.SnapshotTerm, LogBytes: uint64(st.LogBytes),
 		Keys: uint64(sizes.Keys), Sessions: uint64(sizes.Sessions),

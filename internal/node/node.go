@@ -45,6 +45,10 @@ type Peers interface {
 	Close() error
 }
 
+// MaxPendingProposals is the most proposals that may wait for their outcome at the
+// same time, whatever the configuration says.
+const MaxPendingProposals = 4096
+
 // Options configures Open.
 type Options struct {
 	// FS is the filesystem of the host, except in tests.
@@ -57,8 +61,8 @@ type Options struct {
 	// GroupCommitEvents is the most events that share one fsync.
 	GroupCommitEvents int
 	// PendingProposals and PendingBytes bound the proposals whose outcome is not
-	// known yet, by number and by the size of their commands. PendingBytes must
-	// have room for the largest command.
+	// known yet, by number, from 1 to MaxPendingProposals, and by the size of their
+	// commands. PendingBytes must have room for the largest command.
 	PendingProposals int
 	PendingBytes     int64
 	// A snapshot is taken after this many entries, or this many bytes of them,
@@ -148,6 +152,9 @@ func Open(opts Options) (*Node, error) {
 	}
 	if opts.GroupCommitEvents < 1 || opts.PendingProposals < 1 || opts.PendingBytes < 1 || opts.SnapshotEntries < 1 || opts.SnapshotBytes < 1 || opts.Tick <= 0 {
 		return nil, errors.New("node: incomplete configuration")
+	}
+	if opts.PendingProposals > MaxPendingProposals {
+		return nil, fmt.Errorf("node: %d pending proposals, the limit is %d", opts.PendingProposals, MaxPendingProposals)
 	}
 	if opts.Storage.MaxSnapshotBytes == 0 {
 		opts.Storage.MaxSnapshotBytes = 1 << 30

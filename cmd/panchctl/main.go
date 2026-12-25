@@ -63,6 +63,7 @@ type options struct {
 	output      string
 	consistency string
 	verbose     bool
+	maxOps      int // of a batch; 0 is the default of the library
 }
 
 var consistencies = map[string]client.Consistency{

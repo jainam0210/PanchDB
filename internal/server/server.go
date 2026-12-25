@@ -31,9 +31,12 @@ const (
 	maxBatchEntries = 1024
 	maxPendingReads = 4096
 
-	// maxEntryData is what a log frame of 16 MiB can hold besides the envelope
-	// of its only entry. The command codec has the same limit.
-	maxEntryData = 16<<20 - 21
+	// maxStreams bounds the calls in progress on one connection. gRPC has no limit
+	// by default. More calls wait in the client.
+	maxStreams = 128
+	// maxHeaderBytes bounds the metadata of a call, which PanchDB does not use. The
+	// default of gRPC is 16 MiB, more than any request may have.
+	maxHeaderBytes = 16 << 10
 
 	// closeTime is how long clients get to receive their last replies.
 	closeTime = 2 * time.Second
@@ -96,7 +99,9 @@ func Start(o Options) (*Server, error) {
 		s.findFilesystem()
 	}
 	s.grpc = grpc.NewServer(
-		grpc.MaxRecvMsgSize(apierr.MaxMessageBytes), grpc.MaxSendMsgSize(apierr.MaxMessageBytes),
+		grpc.MaxRecvMsgSize(apierr.MaxRequestBytes(o.Config.Limits.KVLimits())), grpc.MaxSendMsgSize(apierr.MaxMessageBytes),
+		grpc.MaxConcurrentStreams(maxStreams), grpc.MaxHeaderListSize(maxHeaderBytes),
+		grpc.ForceServerCodecV2(newCodec(o.Config.Limits.BatchOps)),
 		grpc.ChainUnaryInterceptor(s.measure),
 		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 5 * time.Second}),
 		grpc.WaitForHandlers(true),
@@ -197,7 +202,7 @@ func (s *Server) open(o Options) error {
 func checkLimits(l config.Limits) error {
 	// See the command codec: a CAS has two values and 31 bytes of framing, and a
 	// batch 9 bytes per operation and 22 more. The first line avoids an overflow in the second.
-	const most = maxEntryData
+	const most = wal.MaxEntryData // the command codec has the same limit
 	if l.KeyBytes > most || l.ValueBytes > most || l.BatchBytes > most || l.BatchOps > most {
 		return fmt.Errorf("limits: no single limit may exceed a log entry of %d bytes", most)
 	}

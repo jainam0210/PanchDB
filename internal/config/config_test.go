@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"path/filepath"
 	"strings"
@@ -73,6 +74,8 @@ func TestParseRejects(t *testing.T) {
 		"zero limit":        {minimal + "limits: {batch_ops: 0}\n", "batch_ops"},
 		"zero snapshot":     {minimal + "snapshot: {entries: 0}\n", "snapshot"},
 		"zero incoming":     {minimal + "snapshot: {max_incoming_bytes: 0}\n", "max_incoming_bytes"},
+		"zero proposals":    {minimal + "limits: {pending_proposals: 0}\n", "pending_proposals"},
+		"many proposals":    {minimal + "limits: {pending_proposals: 4097}\n", "pending_proposals"},
 		"zero pending":      {minimal + "limits: {pending_bytes: 0}\n", "pending_bytes"},
 		"zero group commit": {minimal + "limits: {group_commit_events: 0}\n", "group_commit_events"},
 	} {
@@ -82,6 +85,15 @@ func TestParseRejects(t *testing.T) {
 				t.Fatalf("got %v, want an error containing %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestPendingProposalsRange(t *testing.T) {
+	for _, n := range []int{1, 4096} {
+		c, err := Parse([]byte(fmt.Sprintf("%slimits: {pending_proposals: %d}\n", minimal, n)))
+		if err != nil || c.Limits.PendingProposals != n {
+			t.Errorf("%d pending proposals: %v", n, err)
+		}
 	}
 }
 

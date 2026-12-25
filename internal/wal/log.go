@@ -94,7 +94,7 @@ func (l *logStore) Append(es []raft.Entry) error {
 	}
 	last := l.Bounds().Last
 	for _, e := range es {
-		if !validEntry(e) || e.Index != last.Index+1 || e.Term < last.Term || len(e.Data) > maxPayload-entrySize {
+		if !validEntry(e) || e.Index != last.Index+1 || e.Term < last.Term || len(e.Data) > MaxEntryData {
 			return l.fail("append", fmt.Errorf("invalid entry at index %d", e.Index))
 		}
 		last = Position{e.Index, e.Term}

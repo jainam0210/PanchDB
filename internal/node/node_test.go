@@ -625,6 +625,22 @@ func TestFailedSyncStopsTheNode(t *testing.T) {
 	c.mu.Unlock()
 }
 
+func TestPendingProposalsRange(t *testing.T) {
+	for count, ok := range map[int]bool{-1: false, 0: false, 1: true, 4096: true, 4097: false} {
+		n, err := Open(Options{
+			FS: vfs.NewMemory(), Storage: StorageOptions{Dir: "data", ClusterID: "test", NodeID: 1, Init: InitIfEmpty},
+			Raft: raft.Config{ID: 1, ElectionTicksMin: 5, ElectionTicksMax: 10, HeartbeatTicks: 1, MaxBatchBytes: 1, MaxBatchEntries: 1, MaxPendingReads: 1},
+			Tick: time.Second, GroupCommitEvents: 1, PendingProposals: count, PendingBytes: 1, SnapshotEntries: 1, SnapshotBytes: 1,
+		})
+		if (err == nil) != ok {
+			t.Errorf("%d pending proposals: %v", count, err)
+		}
+		if err == nil {
+			must(t, n.Stop())
+		}
+	}
+}
+
 func TestStopWithoutStart(t *testing.T) {
 	fs := vfs.NewMemory()
 	for range 2 {

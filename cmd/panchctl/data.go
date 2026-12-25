@@ -52,7 +52,7 @@ func dataCommands(o *options) []*cobra.Command {
 	// leaf makes a command that runs with a client and within the deadline.
 	leaf := func(use, short string, args cobra.PositionalArgs, run func(ctx context.Context, c *client.Client, w io.Writer, args []string) error) *cobra.Command {
 		return &cobra.Command{Use: use, Short: short, Args: args, RunE: func(cmd *cobra.Command, args []string) error {
-			c, err := client.New(client.Options{Endpoints: o.endpoints, Timeout: o.timeout})
+			c, err := client.New(client.Options{Endpoints: o.endpoints, Timeout: o.timeout, MaxBatchOps: o.maxOps})
 			if err != nil {
 				return clientError(err)
 			}
@@ -182,6 +182,7 @@ func dataCommands(o *options) []*cobra.Command {
 		}{r.Existed, from(r.Info)}, func() { fmt.Fprintf(w, "OK, %d operations\n", len(ops)) })
 	})
 	batch.Long = "Apply several puts and deletes atomically, in order.\nEach operation is \"put KEY VALUE\" or \"delete KEY\"."
+	batch.Flags().IntVar(&o.maxOps, "max-ops", 0, "most operations, if limits.batch_ops of the cluster is not the default of 128")
 	batch.Example = "  panchctl batch put a 1 put b 2 delete c"
 
 	var limit int

@@ -18,6 +18,10 @@ const (
 	frameSize    = 4 + 4 + 8 + 4 + 4 + 4
 	entrySize    = 4 + 8 + 8 + 1
 	maxPayload   = 16 << 20
+
+	// MaxEntryData is the most data that one entry can have: alone in a frame, it
+	// fills the payload.
+	MaxEntryData = maxPayload - entrySize
 )
 
 var (

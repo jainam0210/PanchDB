@@ -73,10 +73,16 @@ func (codec) Encode(c Command) ([]byte, error) {
 	if !validCommand(c) {
 		return nil, fmt.Errorf("%w: malformed command type %d", ErrInvalid, c.Type)
 	}
-	b := []byte{1, byte(c.Type)}
 	if c.Type == CmdBarrier || c.Type == CmdRegisterSession {
-		return b, nil
+		return []byte{1, byte(c.Type)}, nil
 	}
+	// All at once: a buffer that grows would leave copies of a large value behind.
+	// 31 bytes is the most that a command has besides these, in a CAS.
+	size := 31 + len(c.Key) + len(c.Value) + len(c.Expected)
+	for _, op := range c.Ops {
+		size += 9 + len(op.Key) + len(op.Value)
+	}
+	b := append(make([]byte, 0, size), 1, byte(c.Type))
 	b = le.AppendUint64(b, c.Session)
 	b = le.AppendUint64(b, c.Sequence)
 	if c.Type == CmdBatch {

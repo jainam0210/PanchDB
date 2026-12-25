@@ -7,14 +7,30 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/jainam0210/PanchDB/internal/kv"
 	"github.com/jainam0210/PanchDB/internal/pb"
 )
 
 // MaxMessageBytes bounds every message between a client and a server, in both
 // directions. Both set it explicitly, because gRPC receives only 4 MiB by
 // default. The largest command and the largest stored pair have 16 MiB, and the
-// rest is room for framing.
+// rest is room for framing. MaxRequestBytes is the tighter bound for requests.
 const MaxMessageBytes = 16<<20 + 1<<20
+
+// MaxRequestBytes returns the size of the largest encoded request that can pass
+// the limits. A server receives no more than that, and a client does not send
+// more. The limits must be ones that a server accepts, which excludes an overflow.
+func MaxRequestBytes(l kv.Limits) int {
+	largest := max(
+		l.MaxKeyBytes+2*l.MaxValueBytes, // a compare-and-swap
+		// Each operation has four tags, and four lengths of at most 4 bytes.
+		l.MaxBatchBytes+20*l.MaxBatchOps,
+		2*l.MaxKeyBytes, // a scan with a prefix and a start
+	)
+	// 1 KiB is for the ID of the write and other small fields, and for the requests
+	// that have nothing else.
+	return min(largest+1<<10, MaxMessageBytes)
+}
 
 // Code returns the gRPC code used for a reason.
 func Code(r pb.ErrorReason) codes.Code {
