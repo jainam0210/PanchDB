@@ -17,21 +17,33 @@ import (
 
 // admit does what every request needs before the core may see it.
 func (t *GRPC) admit(h *pb.PeerHeader) (raft.NodeID, error) {
-	from, err := t.check(h)
-	if err != nil {
-		t.log.Warn("refused a peer message", "error", err)
+	if err := t.check(h); err != nil {
+		t.refuse("refused a peer message", h.GetFrom(), "error", err)
 		return 0, status.Error(codes.FailedPrecondition, err.Error())
 	}
+	from := raft.NodeID(h.GetFrom())
 	if err := t.inbound(from); err != nil {
 		return 0, status.Error(codes.Unavailable, err.Error())
 	}
 	return from, nil
 }
 
-// answer gives a request to the core and returns the reply, if the fault wrapper
-// lets it out.
+// valid checks a request before anything is done for it.
+func (t *GRPC) valid(from raft.NodeID, req raft.Message) error {
+	if err := checkRequest(req); err != nil {
+		t.refuse("refused a malformed peer message", uint64(from), "error", err)
+		return status.Error(codes.InvalidArgument, err.Error())
+	}
+	return nil
+}
+
+// answer gives a valid request to the core and returns the reply, if the fault
+// wrapper lets it out.
 func answer[M raft.Message](ctx context.Context, t *GRPC, from raft.NodeID, req raft.Message) (M, error) {
 	var none M
+	if err := t.valid(from, req); err != nil {
+		return none, err
+	}
 	reply, err := t.opts.Handler.HandleRequest(ctx, from, req)
 	if err != nil {
 		return none, status.Error(codes.Unavailable, err.Error())
@@ -82,12 +94,7 @@ func (t *GRPC) AppendEntries(ctx context.Context, q *pb.AppendEntriesRequest) (*
 	if err != nil {
 		return nil, err
 	}
-	req := appendRequestFromPB(q)
-	if err := checkAppend(req); err != nil {
-		t.log.Error("refused a peer message", "from", uint64(from), "error", err)
-		return nil, status.Error(codes.InvalidArgument, err.Error())
-	}
-	m, err := answer[raft.AppendResponse](ctx, t, from, req)
+	m, err := answer[raft.AppendResponse](ctx, t, from, appendRequestFromPB(q))
 	if err != nil {
 		return nil, err
 	}
@@ -106,8 +113,14 @@ func (t *GRPC) InstallSnapshot(stream grpc.ClientStreamingServer[pb.InstallSnaps
 	if err != nil {
 		return err
 	}
-	if h.GetLastIncludedIndex() == 0 || h.GetLastIncludedTerm() == 0 || h.GetLastIncludedTerm() > h.GetTerm() || h.GetSize() > 1<<62 {
-		return status.Error(codes.InvalidArgument, "malformed snapshot header")
+	req := raft.SnapshotRequest{
+		Seq: h.GetSeq(), Term: h.GetTerm(), LastIncludedIndex: h.GetLastIncludedIndex(), LastIncludedTerm: h.GetLastIncludedTerm(),
+	}
+	if err := t.valid(from, req); err != nil {
+		return err
+	}
+	if h.GetSize() > 1<<62 {
+		return status.Error(codes.InvalidArgument, "malformed snapshot size")
 	}
 	t.mu.Lock()
 	busy := t.receiving[from]
@@ -125,13 +138,11 @@ func (t *GRPC) InstallSnapshot(stream grpc.ClientStreamingServer[pb.InstallSnaps
 		return status.Error(codes.ResourceExhausted, err.Error())
 	}
 	if err != nil {
-		t.log.Warn("receiving a snapshot failed", "from", uint64(from), "index", h.GetLastIncludedIndex(), "error", err)
+		t.refuse("receiving a snapshot failed", uint64(from), "index", h.GetLastIncludedIndex(), "error", err)
 		return status.Error(codes.Unavailable, err.Error())
 	}
-	m, err := answer[raft.SnapshotResponse](stream.Context(), t, from, raft.SnapshotRequest{
-		Seq: h.GetSeq(), Term: h.GetTerm(), Staged: uint64(id),
-		LastIncludedIndex: h.GetLastIncludedIndex(), LastIncludedTerm: h.GetLastIncludedTerm(),
-	})
+	req.Staged = uint64(id)
+	m, err := answer[raft.SnapshotResponse](stream.Context(), t, from, req)
 	if err != nil {
 		return err
 	}

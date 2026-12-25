@@ -27,7 +27,14 @@ import (
 // rest is room for framing: at most 1,024 entries, or 1,000 pairs of a scan.
 const MaxMessageBytes = 16<<20 + 1<<20
 
-const chunkBytes = 256 << 10
+const (
+	chunkBytes = 256 << 10
+	// maxClusterID is the longest cluster ID that a data directory can have. A
+	// longer one is not repeated in a log or a reply.
+	maxClusterID = 1 << 10
+	// warnEvery is the shortest time between two equal warnings about one peer.
+	warnEvery = 10 * time.Second
+)
 
 // Options configures New.
 type Options struct {
@@ -66,6 +73,8 @@ type GRPC struct {
 	receiving map[raft.NodeID]bool
 	// refused is the last snapshot refused for its size, to log each one once.
 	refused uint64
+
+	warnings warnings
 }
 
 var (
@@ -156,17 +165,57 @@ func (t *GRPC) header(to raft.NodeID) *pb.PeerHeader {
 
 // check refuses messages of another cluster, from strangers, and for another
 // node. Such a message must not reach the core.
-func (t *GRPC) check(h *pb.PeerHeader) (raft.NodeID, error) {
-	from := raft.NodeID(h.GetFrom())
+func (t *GRPC) check(h *pb.PeerHeader) error {
 	switch {
+	case len(h.GetClusterId()) > maxClusterID:
+		return fmt.Errorf("message of a cluster whose ID has %d bytes, this is %q", len(h.GetClusterId()), t.opts.ClusterID)
 	case h.GetClusterId() != t.opts.ClusterID:
-		return 0, fmt.Errorf("message of cluster %q, this is %q", h.GetClusterId(), t.opts.ClusterID)
+		return fmt.Errorf("message of cluster %q, this is %q", h.GetClusterId(), t.opts.ClusterID)
 	case raft.NodeID(h.GetTo()) != t.opts.ID:
-		return 0, fmt.Errorf("message for node %d, this is %d", h.GetTo(), t.opts.ID)
-	case t.peers[from] == nil:
-		return 0, fmt.Errorf("sender %d is not a peer", from)
+		return fmt.Errorf("message for node %d, this is %d", h.GetTo(), t.opts.ID)
+	case t.peers[raft.NodeID(h.GetFrom())] == nil:
+		return fmt.Errorf("sender %d is not a peer", h.GetFrom())
 	}
-	return from, nil
+	return nil
+}
+
+// refuse logs a refused message. The sender is what the message claims.
+func (t *GRPC) refuse(msg string, from uint64, args ...any) {
+	level := slog.LevelDebug
+	id := raft.NodeID(from)
+	if t.peers[id] == nil {
+		id = 0 // all strangers together: they can claim any number
+	}
+	if t.warnings.allow(id, msg) {
+		level = slog.LevelWarn
+	}
+	t.log.Log(context.Background(), level, msg, append([]any{"from", from}, args...)...)
+}
+
+// warnings limits how often the same warning about the same peer is logged. A peer
+// with a wrong configuration causes one with every heartbeat.
+type warnings struct {
+	mu   sync.Mutex
+	last map[warning]time.Time
+}
+
+type warning struct {
+	peer raft.NodeID // 0 for everybody who is not a peer
+	what string      // a constant, so that the map stays small
+}
+
+func (w *warnings) allow(peer raft.NodeID, what string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	key := warning{peer, what}
+	if last, ok := w.last[key]; ok && time.Since(last) < warnEvery {
+		return false
+	}
+	if w.last == nil {
+		w.last = map[warning]time.Time{}
+	}
+	w.last[key] = time.Now()
+	return true
 }
 
 // tooLarge logs a refused snapshot once. The leader offers it again and again.

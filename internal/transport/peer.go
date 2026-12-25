@@ -50,7 +50,8 @@ type peer struct {
 	cancelTransfer context.CancelFunc
 
 	transfer sync.Mutex // held during a transfer
-	down     atomic.Bool
+	// reported is true from the warning about an outage until the peer answers.
+	reported atomic.Bool
 }
 
 func newPeer(t *GRPC, id raft.NodeID, conn *grpc.ClientConn) *peer {
@@ -148,16 +149,19 @@ func (p *peer) failRest() {
 // finish ends a request. Every request comes here once, or through takeFailed.
 func (p *peer) finish(seq uint64, resp raft.Message, err error) {
 	if err != nil {
-		// Loud once per outage. While it lasts, every heartbeat fails too.
+		// Loud once per outage. While it lasts, every heartbeat fails too. A peer
+		// that answers only some requests would begin a new outage each time, so
+		// the warnings are also limited.
 		level := slog.LevelDebug
-		if !p.down.Swap(true) && p.t.ctx.Err() == nil {
+		if p.t.ctx.Err() == nil && !p.reported.Load() && p.t.warnings.allow(p.id, "outage") {
+			p.reported.Store(true)
 			level = slog.LevelWarn
 		}
 		p.t.log.Log(context.Background(), level, "replication failed: a request to a peer got no response", "peer", uint64(p.id), "error", err)
 		p.t.opts.Handler.HandleSendFailed(p.id, seq)
 		return
 	}
-	if p.down.Swap(false) {
+	if p.reported.Swap(false) {
 		p.t.log.Info("the peer answers again", "peer", uint64(p.id))
 	}
 	p.t.opts.Handler.HandleResponse(p.id, resp)
@@ -208,17 +212,20 @@ func (p *peer) exchange(m raft.Message) (raft.Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	return resp, p.accept(header)
+	return resp, p.accept(header, m, resp)
 }
 
-// accept checks a response like a request.
-func (p *peer) accept(h *pb.PeerHeader) error {
-	from, err := p.t.check(h)
-	if err != nil {
+// accept checks where a reply comes from and that it answers the request. The
+// request fails otherwise, and the core never sees the reply.
+func (p *peer) accept(h *pb.PeerHeader, req, reply raft.Message) error {
+	if err := p.t.check(h); err != nil {
 		return err
 	}
-	if from != p.id {
+	if from := raft.NodeID(h.GetFrom()); from != p.id {
 		return fmt.Errorf("node %d answered for node %d", from, p.id)
+	}
+	if err := checkReply(req, reply); err != nil {
+		return err
 	}
 	return p.t.inbound(p.id)
 }
@@ -293,5 +300,6 @@ func (p *peer) sendSnapshot(ctx context.Context, m raft.SnapshotRequest) (resp r
 	if err != nil {
 		return nil, err
 	}
-	return snapshotResponseFromPB(r), p.accept(r.GetHeader())
+	resp = snapshotResponseFromPB(r)
+	return resp, p.accept(r.GetHeader(), m, resp)
 }
