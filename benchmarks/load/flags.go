@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// Main is shared by the two command entry points.
-func Main(database string, args []string, stdout, stderr io.Writer, open Open) int {
+// Main is shared by the two command entry points. extra adds flags of one of them.
+func Main(database string, args []string, stdout, stderr io.Writer, open Open, extra ...func(*flag.FlagSet)) int {
 	f := flag.NewFlagSet(database, flag.ContinueOnError)
 	f.SetOutput(stderr)
 	var c Config
@@ -28,6 +28,9 @@ func Main(database string, args []string, stdout, stderr io.Writer, open Open) i
 	f.DurationVar(&c.Timeout, "timeout", 5*time.Second, "per logical call")
 	f.StringVar(&c.Output, "out", "", "new raw JSON file, default benchmarks/results/")
 	f.StringVar(&c.Trace, "trace", "", "optional new JSONL event file")
+	for _, add := range extra {
+		add(f)
+	}
 	if err := f.Parse(args); errors.Is(err, flag.ErrHelp) {
 		return 0
 	} else if err != nil || f.NArg() != 0 {

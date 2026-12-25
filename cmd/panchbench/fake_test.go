@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,10 +35,34 @@ func bench(t *testing.T, s *fake.Server, extra ...string) load.Result {
 	if err = json.Unmarshal(b, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.Config.Seed != 42 || r.Commit == "" || r.Go == "" || len(r.Command) == 0 || r.Limitation == "" {
+	if r.Filesystems[addr] == "" || r.Config.Seed != 42 || r.Commit == "" || r.Go == "" || len(r.Command) == 0 || r.Limitation == "" {
 		t.Fatal("missing metadata")
 	}
 	return r
+}
+
+// A sync in memory is not durable, so there must be no result, and no write.
+func TestDataInMemoryIsRefused(t *testing.T) {
+	for _, name := range []string{"tmpfs", "ramfs"} {
+		s := fake.New(fake.Options{DataFilesystem: name})
+		addr, stop, err := s.Start("127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stop()
+		file := filepath.Join(t.TempDir(), "run.json")
+		var out bytes.Buffer
+		code := run([]string{"--endpoints", addr, "--out", file, "--count", "1", "--warmup", "0"}, &out, &out)
+		if code != exitFailure || !strings.Contains(out.String(), addr+": the data directory is on "+name) {
+			t.Errorf("%s: exit %d, %s", name, code, &out)
+		}
+		if _, err := os.Stat(file); err == nil {
+			t.Errorf("%s: a result was written", name)
+		}
+		if st, err := s.Status(t.Context(), nil); err != nil || st.GetSessions() != 0 {
+			t.Errorf("%s: the cluster was used: %v, %v", name, st, err)
+		}
+	}
 }
 
 func TestDelayHistogram(t *testing.T) {

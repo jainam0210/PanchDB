@@ -65,9 +65,11 @@ type Server struct {
 	metrics node.Metrics
 	node    *node.Node
 	faults  transport.FaultInjector
-	grpc    *grpc.Server
-	served  chan struct{}
-	start   time.Time
+	// filesystem is where the data directory is, or empty if that is not known.
+	filesystem string
+	grpc       *grpc.Server
+	served     chan struct{}
+	start      time.Time
 
 	requestsOK     atomic.Uint64
 	requestsFailed atomic.Uint64
@@ -81,12 +83,16 @@ func Start(o Options) (*Server, error) {
 	if o.Metrics == nil {
 		o.Metrics = node.NoMetrics{}
 	}
-	if o.FS == nil {
+	onHost := o.FS == nil
+	if onHost {
 		o.FS = vfs.OS{}
 	}
 	s := &Server{cfg: o.Config, log: o.Logger, metrics: o.Metrics, served: make(chan struct{}), start: time.Now()}
 	if err := s.open(o); err != nil {
 		return nil, errors.Join(err, closeListener(o.Peer), closeListener(o.Client))
+	}
+	if onHost {
+		s.findFilesystem()
 	}
 	s.grpc = grpc.NewServer(
 		grpc.MaxRecvMsgSize(apierr.MaxMessageBytes), grpc.MaxSendMsgSize(apierr.MaxMessageBytes),
@@ -104,6 +110,16 @@ func Start(o Options) (*Server, error) {
 		}
 	}()
 	return s, nil
+}
+
+// findFilesystem is for information only, so a failure does not stop the node.
+func (s *Server) findFilesystem() {
+	var err error
+	if s.filesystem, err = vfs.Filesystem(s.cfg.DataDir); err != nil {
+		s.log.Warn("the filesystem of the data directory is not known", "error", err)
+	} else if vfs.InMemory(s.filesystem) {
+		s.log.Warn("the data directory is in memory: a sync there makes nothing durable, and a restart of the machine loses it", "filesystem", s.filesystem)
+	}
 }
 
 func closeListener(l net.Listener) error {

@@ -19,6 +19,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/jainam0210/PanchDB/internal/vfs"
 )
 
 const Limitation = "All nodes share one laptop, one SSD and no real network."
@@ -34,7 +36,31 @@ const (
 // One Worker per sequential client. A nil value denotes a Get. The worker
 // owns its session and must not carry an unresolved write into another call.
 type Worker func(ctx context.Context, key, value []byte) Outcome
-type Open func([]string, string) (func() Worker, func(), error)
+
+// Database is an open connection to the system under test.
+type Database struct {
+	NewWorker func() Worker
+	Close     func()
+	// Filesystems has the filesystem of the data directory behind each endpoint,
+	// as vfs.Filesystem names it.
+	Filesystems map[string]string
+}
+type Open func(endpoints []string, consistency string) (Database, error)
+
+// checkFilesystems refuses to measure a cluster that keeps its data in memory. A
+// sync there costs nothing and makes nothing durable, so the numbers would be
+// wrong, and nobody could tell from the output.
+func checkFilesystems(endpoints []string, found map[string]string) error {
+	for _, e := range endpoints {
+		switch name := found[e]; {
+		case name == "":
+			return fmt.Errorf("%s: the filesystem of the data directory is not known", e)
+		case vfs.InMemory(name):
+			return fmt.Errorf("%s: the data directory is on %s, where a sync is not durable; use a directory on a disk", e, name)
+		}
+	}
+	return nil
+}
 
 type Config struct {
 	Endpoints, Workload, Consistency, Prefix string
@@ -89,6 +115,7 @@ type Result struct {
 	Database, Commit, Revision, Host, Platform, Go, Limitation string
 	CPUs                                                       int
 	Command                                                    []string
+	Filesystems                                                map[string]string
 	Config                                                     Config
 	Start                                                      time.Time
 	ElapsedNS                                                  int64
@@ -133,14 +160,19 @@ func Run(database string, c Config, args []string, open Open, w io.Writer) error
 		Command: args, Host: host, Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		Go: runtime.Version(), CPUs: runtime.NumCPU(), Limitation: Limitation, Config: c, Stats: newStats(),
 	}
-	factory, closeAll, err := open(strings.Split(c.Endpoints, ","), c.Consistency)
+	endpoints := strings.Split(c.Endpoints, ",")
+	db, err := open(endpoints, c.Consistency)
 	if err != nil {
 		return err
 	}
-	defer closeAll()
+	defer db.Close()
+	if err = checkFilesystems(endpoints, db.Filesystems); err != nil {
+		return err
+	}
+	r.Filesystems = db.Filesystems
 	workers := make([]Worker, c.Clients)
 	for i := range workers {
-		workers[i] = factory()
+		workers[i] = db.NewWorker()
 	}
 	if reads[c.Workload] > 0 {
 		value := make([]byte, c.Size)

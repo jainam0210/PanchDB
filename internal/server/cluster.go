@@ -36,7 +36,7 @@ func (s *Server) Status(context.Context, *pb.StatusRequest) (*pb.StatusResponse,
 		UptimeMs:         uint64(time.Since(s.start).Milliseconds()),
 		ElectionsStarted: st.ElectionsStarted, ElectionsWon: st.ElectionsWon,
 		RequestsOk: s.requestsOK.Load(), RequestsFailed: s.requestsFailed.Load(),
-		SyncMode: s.cfg.Sync, FaultInjection: s.cfg.FaultInjection,
+		SyncMode: s.cfg.Sync, FaultInjection: s.cfg.FaultInjection, DataFilesystem: s.filesystem,
 	}
 	for _, p := range st.Peers {
 		resp.Peers = append(resp.Peers, &pb.PeerStatus{

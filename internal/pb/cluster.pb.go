@@ -186,9 +186,13 @@ type StatusResponse struct {
 	SyncMode       string `protobuf:"bytes,17,opt,name=sync_mode,json=syncMode,proto3" json:"sync_mode,omitempty"`
 	FaultInjection bool   `protobuf:"varint,18,opt,name=fault_injection,json=faultInjection,proto3" json:"fault_injection,omitempty"`
 	// Filled in only by a leader.
-	Peers         []*PeerStatus `protobuf:"bytes,19,rep,name=peers,proto3" json:"peers,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Peers []*PeerStatus `protobuf:"bytes,19,rep,name=peers,proto3" json:"peers,omitempty"`
+	// Kind of filesystem that holds the data directory, such as "ext2/3/4", or
+	// empty if it could not be found out. On "tmpfs" and "ramfs" a sync makes
+	// nothing durable.
+	DataFilesystem string `protobuf:"bytes,20,opt,name=data_filesystem,json=dataFilesystem,proto3" json:"data_filesystem,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *StatusResponse) Reset() {
@@ -352,6 +356,13 @@ func (x *StatusResponse) GetPeers() []*PeerStatus {
 		return x.Peers
 	}
 	return nil
+}
+
+func (x *StatusResponse) GetDataFilesystem() string {
+	if x != nil {
+		return x.DataFilesystem
+	}
+	return ""
 }
 
 type PeerStatus struct {
@@ -587,7 +598,7 @@ const file_panchdb_v1_cluster_proto_rawDesc = "" +
 	"\n" +
 	"\x18panchdb/v1/cluster.proto\x12\n" +
 	"panchdb.v1\x1a\x17panchdb/v1/common.proto\"\x0f\n" +
-	"\rStatusRequest\"\xbc\x05\n" +
+	"\rStatusRequest\"\xe5\x05\n" +
 	"\x0eStatusResponse\x122\n" +
 	"\x06header\x18\x01 \x01(\v2\x1a.panchdb.v1.ResponseHeaderR\x06header\x12\x1d\n" +
 	"\n" +
@@ -610,7 +621,8 @@ const file_panchdb_v1_cluster_proto_rawDesc = "" +
 	"\x0frequests_failed\x18\x10 \x01(\x04R\x0erequestsFailed\x12\x1b\n" +
 	"\tsync_mode\x18\x11 \x01(\tR\bsyncMode\x12'\n" +
 	"\x0ffault_injection\x18\x12 \x01(\bR\x0efaultInjection\x12,\n" +
-	"\x05peers\x18\x13 \x03(\v2\x16.panchdb.v1.PeerStatusR\x05peers\"\xad\x01\n" +
+	"\x05peers\x18\x13 \x03(\v2\x16.panchdb.v1.PeerStatusR\x05peers\x12'\n" +
+	"\x0fdata_filesystem\x18\x14 \x01(\tR\x0edataFilesystem\"\xad\x01\n" +
 	"\n" +
 	"PeerStatus\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\x04R\x06nodeId\x12(\n" +

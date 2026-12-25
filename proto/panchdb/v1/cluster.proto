@@ -45,6 +45,10 @@ message StatusResponse {
   bool fault_injection = 18;
   // Filled in only by a leader.
   repeated PeerStatus peers = 19;
+  // Kind of filesystem that holds the data directory, such as "ext2/3/4", or
+  // empty if it could not be found out. On "tmpfs" and "ramfs" a sync makes
+  // nothing durable.
+  string data_filesystem = 20;
 }
 
 enum PeerMode {

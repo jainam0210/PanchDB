@@ -9,6 +9,7 @@ package fake
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"net"
@@ -88,6 +89,9 @@ type Options struct {
 	Limits kv.Limits
 	// Members is returned by the Members call. By default it lists this node.
 	Members []*pb.Member
+	// DataFilesystem is reported by Status. By default it says that this is a
+	// fake, which has no data directory.
+	DataFilesystem string
 }
 
 // Server implements the KV and Cluster services.
@@ -505,6 +509,7 @@ func (s *Server) Status(context.Context, *pb.StatusRequest) (*pb.StatusResponse,
 		UptimeMs:         uint64(time.Since(s.start).Milliseconds()),
 		ElectionsStarted: 1, ElectionsWon: 1,
 		RequestsOk: s.ok, RequestsFailed: s.failed, SyncMode: "never",
+		DataFilesystem: cmp.Or(s.opts.DataFilesystem, "none (fake server)"),
 	}, nil
 }
 

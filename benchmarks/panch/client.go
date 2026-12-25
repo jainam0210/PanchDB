@@ -3,6 +3,7 @@ package panch
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"google.golang.org/grpc"
@@ -13,7 +14,9 @@ import (
 	"github.com/jainam0210/PanchDB/internal/server/apierr"
 )
 
-func Open(addresses []string, mode string) (func() load.Worker, func(), error) {
+// Open asks every node for the filesystem of its data directory, so all of them
+// must be up.
+func Open(addresses []string, mode string) (load.Database, error) {
 	var connections []*grpc.ClientConn
 	var clients []pb.KVClient
 	closeAll := func() {
@@ -25,18 +28,29 @@ func Open(addresses []string, mode string) (func() load.Worker, func(), error) {
 		c, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 		if err != nil {
 			closeAll()
-			return nil, nil, err
+			return load.Database{}, err
 		}
 		connections = append(connections, c)
 		clients = append(clients, pb.NewKVClient(c))
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	filesystems := map[string]string{}
+	for i, c := range connections {
+		s, err := pb.NewClusterClient(c).Status(ctx, &pb.StatusRequest{})
+		if err != nil {
+			closeAll()
+			return load.Database{}, fmt.Errorf("status of %s: %w", addresses[i], err)
+		}
+		filesystems[addresses[i]] = s.GetDataFilesystem()
+	}
 	consistency := map[string]pb.Consistency{"linearizable": pb.Consistency_CONSISTENCY_LINEARIZABLE, "log": pb.Consistency_CONSISTENCY_LOG, "stale": pb.Consistency_CONSISTENCY_STALE}[mode]
 	next := 0
-	return func() load.Worker {
+	return load.Database{Close: closeAll, Filesystems: filesystems, NewWorker: func() load.Worker {
 		w := &worker{clients: clients, index: next, mode: consistency}
 		next = (next + 1) % len(clients)
 		return w.do
-	}, closeAll, nil
+	}}, nil
 }
 
 type worker struct {
