@@ -105,6 +105,7 @@ func eventually(t testing.TB, what string, ok func() bool) {
 type process struct {
 	id     uint64
 	client string // address
+	scrape string // address of the metrics
 	config string
 	log    string
 	conn   *grpc.ClientConn
@@ -129,7 +130,7 @@ func newCluster(t testing.TB, size int, extra string) *cluster {
 	members := ""
 	peers := map[uint64]string{}
 	for id := uint64(1); id <= uint64(size); id++ {
-		p := &process{id: id, client: testnet.Reserve(t), config: filepath.Join(c.dir, fmt.Sprintf("node%d.yaml", id)), log: filepath.Join(c.dir, fmt.Sprintf("node%d.log", id))}
+		p := &process{id: id, client: testnet.Reserve(t), scrape: testnet.Reserve(t), config: filepath.Join(c.dir, fmt.Sprintf("node%d.yaml", id)), log: filepath.Join(c.dir, fmt.Sprintf("node%d.log", id))}
 		peers[id] = testnet.Reserve(t)
 		members += fmt.Sprintf("  - {id: %d, peer_address: %q, client_address: %q}\n", id, peers[id], p.client)
 		c.p[id] = p
@@ -145,7 +146,7 @@ fault_injection: true
 timing: {tick: 10ms, heartbeat: 40ms, election_timeout_min: 250ms, election_timeout_max: 500ms}
 members:
 %s%s
-`, t.Name(), id, filepath.Join(c.dir, fmt.Sprintf("data%d", id)), peers[id], p.client, testnet.Reserve(t), members, extra)
+`, t.Name(), id, filepath.Join(c.dir, fmt.Sprintf("data%d", id)), peers[id], p.client, p.scrape, members, extra)
 		must(t, os.WriteFile(p.config, []byte(text), 0o644))
 		var err error
 		p.conn, err = grpc.NewClient("passthrough:///"+p.client, grpc.WithTransportCredentials(insecure.NewCredentials()),

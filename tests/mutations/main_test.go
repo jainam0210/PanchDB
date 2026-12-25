@@ -49,6 +49,39 @@ func TestManifest(t *testing.T) {
 		t.Fatal("empty manifest")
 	}
 }
+
+// A package that the copy lacks breaks the clean suite, so that no mutant is
+// tried at all.
+func TestCopyIsComplete(t *testing.T) {
+	root, dir := "../..", t.TempDir()
+	// The commit of the copy must not reach a repository named here.
+	other := filepath.Join(t.TempDir(), "other")
+	t.Setenv("GIT_DIR", other)
+	if err := copyModule(root, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(other); err == nil {
+		t.Fatal("the copy used the repository in GIT_DIR")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".git", "HEAD")); err != nil {
+		t.Fatal(err)
+	}
+	packages := func(dir string) string {
+		out, err := command(dir, "go", "list", "./...").CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return string(out)
+	}
+	if want, got := packages(root), packages(dir); got != want {
+		t.Errorf("the copy has the packages\n%swant\n%s", got, want)
+	}
+	// deployments tests the files of Compose, which are at the top.
+	if out, err := command(dir, "go", "test", "./cmd/panchbench", "./deployments").CombinedOutput(); err != nil {
+		t.Errorf("%v\n%s", err, out)
+	}
+}
+
 func TestPatchInCopy(t *testing.T) {
 	root := t.TempDir()
 	put := func(name, body string) string {
@@ -58,12 +91,12 @@ func TestPatchInCopy(t *testing.T) {
 		}
 		return f
 	}
-	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs", "deployments", "tests/sim", "internal/x"} {
+	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs", "deployments", "scripts", "benchmarks", "benchmarks/load", "benchmarks/panch", "tests/sim", "internal/x"} {
 		if err := os.Mkdir(filepath.Join(root, name), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, name := range []string{"go.sum", "SPEC.md", "AGENTS.md", "CLAUDE.md"} {
+	for _, name := range []string{"go.sum", "SPEC.md", "AGENTS.md", "CLAUDE.md", "compose.yaml", "compose-5.yaml"} {
 		put(name, "")
 	}
 	put("go.mod", "module example.org/fixture\n\ngo 1.27.5\n")

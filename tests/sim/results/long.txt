@@ -1,14 +1,14 @@
-date: 2026-12-24T15:15:00Z
-commit: d61ff39918a7-dirty
-sources: abc1a8892f0f35c95ec8b0baaf35a993909f5eeac5ad29b3e7aaa38f82a985c8
+date: 2026-12-24T19:00:40Z
+commit: bb521165aa13-dirty
+sources: 98e70c3a6a0ac49a96105df43dbb0df903904be7927953d51d50e7910fa384dd
 host: go1.27.5 linux/amd64, 22 CPUs
-seeds: 1-1000000, at most 30m
-    faults_test.go:166: fault schedule: seeds 1 to 77957, 77957 passed in 30m0.385s, 43 seeds/s, 199457 events/s
-    faults_test.go:170: profile mixed: 38979 seeds
-        {Events:167362808 Elections:177198 Partitions:388606 PowerLosses:171741 ProcessCrashes:143538 DiskErrors:41265 Restarts:271311 TornTails:15928 Truncations:36784 Snapshots:90027 Installs:16499 Batches:123255 Reads:993930 FailedReads:587807 Writes:2187707 Retried:260942 Returns:34125 LateReplies:412}
-    faults_test.go:170: profile storm: 38978 seeds
-        {Events:191737349 Elections:279901 Partitions:522500 PowerLosses:8885 ProcessCrashes:7629 DiskErrors:2624 Restarts:16447 TornTails:1535 Truncations:222285 Snapshots:5790 Installs:1054 Batches:5742 Reads:1390071 FailedReads:411917 Writes:3117700 Retried:757122 Returns:127744 LateReplies:68989}
---- PASS: TestFaults (1800.39s)
+seeds: 1-100000, at most 30m
+    faults_test.go:166: fault schedule: seeds 1 to 71710, 71710 passed in 30m0.402s, 40 seeds/s, 183490 events/s
+    faults_test.go:170: profile mixed: 35855 seeds
+        {Events:153896092 Elections:163049 Partitions:357301 PowerLosses:158007 ProcessCrashes:132054 DiskErrors:38026 Restarts:249667 TornTails:14717 Truncations:33772 Snapshots:82909 Installs:15205 Batches:113341 Reads:914060 FailedReads:541410 Writes:2011393 Retried:239941 Returns:31416 LateReplies:370}
+    faults_test.go:170: profile storm: 35855 seeds
+        {Events:176459900 Elections:257453 Partitions:480283 PowerLosses:8170 ProcessCrashes:7030 DiskErrors:2430 Restarts:15137 TornTails:1417 Truncations:204410 Snapshots:5333 Installs:965 Batches:5281 Reads:1279317 FailedReads:379325 Writes:2870696 Retried:696817 Returns:117550 LateReplies:63136}
+--- PASS: TestFaults (1800.40s)
 --- PASS: TestSeeds (0.11s)
 PASS
-ok  	github.com/jainam0210/PanchDB/tests/sim	1800.503s
+ok  	github.com/jainam0210/PanchDB/tests/sim	1800.519s

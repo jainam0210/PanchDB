@@ -92,11 +92,11 @@ func call(ctx context.Context, cl *client.Client, r *linear.Recorder, id int, q 
 }
 
 // verify checks a history. Whatever is not a pass leaves the history behind.
-func verify(t *testing.T, c *cluster, r *linear.Recorder, seed uint64, name string) {
+func verify(t *testing.T, c *cluster, r *linear.Recorder, seed uint64, name string) linear.Verdict {
 	t.Helper()
 	verdict := r.Check(checkTimeout)
 	if verdict == linear.Linearizable {
-		return
+		return verdict
 	}
 	file := filepath.Join(c.dir, name+".json")
 	b, err := json.MarshalIndent(map[string]any{"seed": seed, "verdict": verdict, "history": r.History()}, "", " ")
@@ -104,6 +104,7 @@ func verify(t *testing.T, c *cluster, r *linear.Recorder, seed uint64, name stri
 		err = os.WriteFile(file, b, 0o644)
 	}
 	t.Errorf("seed %d: %s is %s; history in %s (%v)", seed, name, verdict, file, err)
+	return verdict
 }
 
 // nemesis makes faults. It alone starts and stops processes.
@@ -113,6 +114,9 @@ type nemesis struct {
 	counts  map[string]int
 	healing []func()
 	frozen  map[uint64]bool // cannot answer, and so cannot take a fault either
+	// spare is a node whose process has to live on, or 0. Its neighbour is
+	// killed instead.
+	spare uint64
 	// pace lets the clients make some calls.
 	pace func(calls int64)
 }
@@ -152,6 +156,9 @@ func (n *nemesis) known() uint64 {
 func (n *nemesis) random() uint64 { return n.rng.Uint64N(3) + 1 }
 
 func (n *nemesis) kill(id uint64) {
+	if id == n.spare {
+		id, _ = n.others(id)
+	}
 	if n.c.p[id].cmd == nil {
 		return
 	}
@@ -192,6 +199,30 @@ func (n *nemesis) freezeLeader() {
 	n.heal()
 }
 
+// freeze stops the clock of one node for a while, whatever its role.
+func (n *nemesis) freeze(id uint64) {
+	cmd := n.c.p[id].cmd
+	if cmd == nil {
+		return
+	}
+	must(n.c.t, cmd.Process.Signal(syscall.SIGSTOP))
+	n.pace(300)
+	must(n.c.t, cmd.Process.Signal(syscall.SIGCONT))
+}
+
+// restart ends a node with SIGTERM, which must end well under any fault.
+func (n *nemesis) restart(id uint64) {
+	if id == n.spare {
+		id, _ = n.others(id)
+	}
+	if n.c.p[id].cmd == nil {
+		return
+	}
+	n.c.terminate(id)
+	n.pace(100)
+	n.c.start(id)
+}
+
 func (n *nemesis) step(kind string) {
 	n.counts[kind]++
 	switch kind {
@@ -203,6 +234,18 @@ func (n *nemesis) step(kind string) {
 		for id := uint64(1); id <= 3; id++ {
 			n.kill(id)
 		}
+	case "kill two nodes":
+		id := n.spare
+		if id == 0 {
+			id = n.random()
+		}
+		a, b := n.others(id)
+		n.kill(a)
+		n.kill(b)
+	case "restart a node":
+		n.restart(n.random())
+	case "freeze a node":
+		n.freeze(n.random())
 	case "isolate the leader":
 		n.isolate(n.known())
 	case "freeze the leader":
@@ -235,43 +278,64 @@ var faultKinds = []string{
 	"kill the leader", "kill a node", "kill all nodes", "isolate the leader", "freeze the leader", "isolate a node", "block one direction", "lose and delay messages",
 }
 
-func TestLinearizable(t *testing.T) {
-	e2e(t)
-	first := firstSeed(t)
-	for seed := first; seed < first+3; seed++ {
-		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
-			t.Parallel()
-			singleKeys(t, seed)
-		})
-	}
-}
+const callers = 8
 
-func singleKeys(t *testing.T, seed uint64) {
-	t.Logf("replay with E2E_SEED=%d", seed)
-	c := newCluster(t, 3, "snapshot: {entries: 300, tail_entries: 30}")
-	c.leader(0)
-	const workers = 8
-	var r linear.Recorder
-	var ended [3]atomic.Int64 // by outcome
-	total := func() int64 { return ended[0].Load() + ended[1].Load() + ended[2].Load() }
-	ctx, cancel := context.WithCancel(context.Background())
-	var wg sync.WaitGroup
-	stop := func() { cancel(); wg.Wait() }
-	for w := range workers {
+// newCallers makes the clients of a traffic: one for each caller, then three
+// for each node that talk to that node only.
+func newCallers(c *cluster) []*client.Client {
+	var list []*client.Client
+	for range callers {
 		// They leave a node that hangs early, and so write to a new leader while
 		// the old one is still frozen.
 		cl, err := client.New(client.Options{Endpoints: c.endpoints(), AttemptTimeout: 600 * time.Millisecond})
-		must(t, err)
-		defer cl.Close()
+		must(c.t, err)
+		c.t.Cleanup(func() { _ = cl.Close() })
+		list = append(list, cl)
+	}
+	for i := range uint64(9) {
+		list = append(list, connect(c.t, 0, c.p[i%3+1].client))
+	}
+	return list
+}
+
+// traffic is concurrent calls on single keys, with their history.
+type traffic struct {
+	history linear.Recorder
+	ended   [3]atomic.Int64 // calls of the callers, by outcome
+	cancel  context.CancelFunc
+	wg      sync.WaitGroup
+}
+
+func (tr *traffic) total() int64 {
+	return tr.ended[0].Load() + tr.ended[1].Load() + tr.ended[2].Load()
+}
+
+func (tr *traffic) stop() { tr.cancel(); tr.wg.Wait() }
+
+// pace lets the clients work under the present state of the cluster. Without a
+// majority, calls end only by their deadline, so there is a limit.
+func (tr *traffic) pace(calls int64) {
+	target := tr.total() + calls
+	for end := time.Now().Add(1500 * time.Millisecond); tr.total() < target && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// startTraffic uses keys that start with prefix. They must not exist yet, since
+// a history starts from an empty state.
+func startTraffic(c *cluster, clients []*client.Client, seed uint64, prefix string) *traffic {
+	ctx, cancel := context.WithCancel(context.Background())
+	tr := &traffic{cancel: cancel}
+	// Three keys at a time are contended. They change now and then: an uncertain
+	// write stays open to the end of the history of its key, and many of those
+	// make the check explode.
+	key := func(rng *rand.Rand) string { return fmt.Sprintf("%s%d/%d", prefix, tr.total()/200, rng.IntN(3)) }
+	for w, cl := range clients[:callers] {
 		rng := rand.New(rand.NewPCG(seed, uint64(w)))
-		wg.Go(func() {
+		tr.wg.Go(func() {
 			for i := 0; ctx.Err() == nil; i++ {
-				// Three keys at a time are contended. They change now and then:
-				// an uncertain write stays open to the end of the history of its
-				// key, and many of those make the check explode.
-				key := fmt.Sprintf("%d/%d", total()/200, rng.IntN(3))
 				value := func() string { return strconv.Itoa(rng.IntN(5)) }
-				q := linear.Request{Key: key}
+				q := linear.Request{Key: key(rng)}
 				mode := client.Linearizable
 				switch n := rng.IntN(10); {
 				case n < 3:
@@ -292,37 +356,46 @@ func singleKeys(t *testing.T, seed uint64) {
 					q.Kind, q.Value, q.Expected = linear.CAS, value(), value()
 				}
 				callCtx, done := context.WithTimeout(context.Background(), 3*time.Second)
-				ended[call(callCtx, cl, &r, w, q, mode)].Add(1)
+				tr.ended[call(callCtx, cl, &tr.history, w, q, mode)].Add(1)
 				done()
 			}
 		})
 	}
-
-	defer stop()
 	// Three readers stay at each node, whatever its role. Its calls are short, so
 	// that a frozen leader wakes up to a read that began after its successor
 	// confirmed newer writes. A read that began before them may miss them.
-	for i := range uint64(9) {
-		cl := connect(t, 0, c.p[i%3+1].client)
-		rng := rand.New(rand.NewPCG(seed, 100+i))
-		wg.Go(func() {
+	for i, cl := range clients[callers:] {
+		rng := rand.New(rand.NewPCG(seed, uint64(100+i)))
+		tr.wg.Go(func() {
 			for ctx.Err() == nil {
-				q := linear.Request{Kind: linear.Get, Key: fmt.Sprintf("%d/%d", total()/200, rng.IntN(3))}
+				q := linear.Request{Kind: linear.Get, Key: key(rng)}
 				callCtx, done := context.WithTimeout(context.Background(), 250*time.Millisecond)
-				call(callCtx, cl, &r, workers+int(i), q, client.Consistency(rng.IntN(2))) // Linearizable or Log
+				call(callCtx, cl, &tr.history, callers+i, q, client.Consistency(rng.IntN(2))) // Linearizable or Log
 				done()
 			}
 		})
 	}
+	return tr
+}
 
-	// pace lets the clients work under the present state of the cluster. Without
-	// a majority, calls end only by their deadline, so there is a limit.
-	pace := func(calls int64) {
-		target := total() + calls
-		for end := time.Now().Add(1500 * time.Millisecond); total() < target && time.Now().Before(end); {
-			time.Sleep(5 * time.Millisecond)
-		}
+func TestLinearizable(t *testing.T) {
+	e2e(t)
+	first := firstSeed(t)
+	for seed := first; seed < first+3; seed++ {
+		t.Run(fmt.Sprintf("seed %d", seed), func(t *testing.T) {
+			t.Parallel()
+			singleKeys(t, seed)
+		})
 	}
+}
+
+func singleKeys(t *testing.T, seed uint64) {
+	t.Logf("replay with E2E_SEED=%d", seed)
+	c := newCluster(t, 3, "snapshot: {entries: 300, tail_entries: 30}")
+	c.leader(0)
+	tr := startTraffic(c, newCallers(c), seed, "")
+	defer tr.stop()
+	pace := tr.pace
 	n := newNemesis(c, seed, 1000, pace)
 	steps := append(append([]string{}, faultKinds...), faultKinds...)
 	n.rng.Shuffle(len(steps), func(i, j int) { steps[i], steps[j] = steps[j], steps[i] })
@@ -336,17 +409,70 @@ func singleKeys(t *testing.T, seed uint64) {
 	}
 	n.heal()
 	leader := c.leader(0)
-	target := ended[linear.Confirmed].Load() + 200
-	eventually(t, "calls to succeed after healing", func() bool { return ended[linear.Confirmed].Load() >= target })
-	stop()
+	target := tr.ended[linear.Confirmed].Load() + 200
+	eventually(t, "calls to succeed after healing", func() bool { return tr.ended[linear.Confirmed].Load() >= target })
+	tr.stop()
 
 	s, err := c.status(leader)
 	must(t, err)
-	t.Logf("%d confirmed, %d failed, %d uncertain calls; term %d; faults %v", ended[linear.Confirmed].Load(), ended[linear.Failed].Load(), ended[linear.Uncertain].Load(), s.GetHeader().GetTerm(), n.counts)
+	t.Logf("%d confirmed, %d failed, %d uncertain calls; term %d; faults %v", tr.ended[linear.Confirmed].Load(), tr.ended[linear.Failed].Load(), tr.ended[linear.Uncertain].Load(), s.GetHeader().GetTerm(), n.counts)
 	if s.GetHeader().GetTerm() < 4 {
 		t.Errorf("only %d terms: the faults did not reach the leaders", s.GetHeader().GetTerm())
 	}
-	verify(t, c, &r, seed, "single-keys")
+	verify(t, c, &tr.history, seed, "single-keys")
+}
+
+const multiCallers, multiCalls = 4, 12
+
+type roundResult struct {
+	confirmed, uncertain, failed int
+	verdict                      linear.Verdict
+}
+
+// multiKeys makes one small history with batches and scans and checks it. halfway
+// runs while the clients are in the middle of their calls.
+func multiKeys(t *testing.T, c *cluster, clients []*client.Client, seed uint64, round int, halfway func()) roundResult {
+	var r linear.Recorder
+	var ended [3]atomic.Int64
+	var wg sync.WaitGroup
+	half := make(chan struct{}, multiCallers)
+	for w := range multiCallers {
+		rng := rand.New(rand.NewPCG(seed, uint64(round*multiCallers+w)))
+		wg.Go(func() {
+			for i := range multiCalls {
+				if i == multiCalls/2 {
+					half <- struct{}{}
+				}
+				key := func() string { return fmt.Sprintf("%02d/%d", round, rng.IntN(4)) }
+				value := strconv.Itoa(rng.IntN(5))
+				var q linear.Request
+				mode := client.Linearizable
+				switch rng.IntN(6) {
+				case 0, 1:
+					q = linear.Request{Kind: linear.Scan, Prefix: fmt.Sprintf("%02d/", round), Limit: 1 + rng.IntN(5)}
+					if rng.IntN(2) == 0 {
+						mode = client.Log
+					}
+				case 2, 3:
+					q = linear.Request{Kind: linear.Batch, Ops: []linear.Mutation{{Key: key(), Value: value}, {Key: key(), Delete: true}, {Key: key(), Value: value}}}
+				case 4:
+					q = linear.Request{Kind: linear.Put, Key: key(), Value: value}
+				case 5:
+					q = linear.Request{Kind: linear.Get, Key: key()}
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				ended[call(ctx, clients[w], &r, w, q, mode)].Add(1)
+				cancel()
+			}
+		})
+	}
+	<-half
+	halfway()
+	wg.Wait()
+	return roundResult{
+		confirmed: int(ended[linear.Confirmed].Load()), failed: int(ended[linear.Failed].Load()), uncertain: int(ended[linear.Uncertain].Load()),
+		verdict: verify(t, c, &r, seed, fmt.Sprintf("round-%02d", round)),
+	}
 }
 
 // Batches and scans see several keys, so their histories cannot be split by key.
@@ -358,60 +484,24 @@ func TestLinearizableBatchesAndScans(t *testing.T) {
 	t.Logf("replay with E2E_SEED=%d", seed)
 	c := newCluster(t, 3, "")
 	n := newNemesis(c, seed, 2000, func(int64) {})
-	const workers, each, rounds = 4, 12, 16
-	clients := make([]*client.Client, workers)
+	const rounds = 16
+	clients := make([]*client.Client, multiCallers)
 	for w := range clients {
 		clients[w] = connect(t, 0, c.endpoints()...)
 	}
 	confirmed := 0
 	for round := range rounds {
 		c.leader(0)
-		var r linear.Recorder
-		var ended [3]atomic.Int64
-		var wg sync.WaitGroup
-		half := make(chan struct{}, workers)
-		for w := range workers {
-			rng := rand.New(rand.NewPCG(seed, uint64(round*workers+w)))
-			wg.Go(func() {
-				for i := range each {
-					if i == each/2 {
-						half <- struct{}{}
-					}
-					key := func() string { return fmt.Sprintf("%02d/%d", round, rng.IntN(4)) }
-					value := strconv.Itoa(rng.IntN(5))
-					var q linear.Request
-					mode := client.Linearizable
-					switch rng.IntN(6) {
-					case 0, 1:
-						q = linear.Request{Kind: linear.Scan, Prefix: fmt.Sprintf("%02d/", round), Limit: 1 + rng.IntN(5)}
-						if rng.IntN(2) == 0 {
-							mode = client.Log
-						}
-					case 2, 3:
-						q = linear.Request{Kind: linear.Batch, Ops: []linear.Mutation{{Key: key(), Value: value}, {Key: key(), Delete: true}, {Key: key(), Value: value}}}
-					case 4:
-						q = linear.Request{Kind: linear.Put, Key: key(), Value: value}
-					case 5:
-						q = linear.Request{Kind: linear.Get, Key: key()}
-					}
-					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-					ended[call(ctx, clients[w], &r, w, q, mode)].Add(1)
-					cancel()
-				}
-			})
-		}
-		<-half
-		n.step(faultKinds[round%len(faultKinds)])
-		if round%2 == 0 {
-			n.heal()
-		}
-		wg.Wait()
+		confirmed += multiKeys(t, c, clients, seed, round, func() {
+			n.step(faultKinds[round%len(faultKinds)])
+			if round%2 == 0 {
+				n.heal()
+			}
+		}).confirmed
 		n.heal()
-		confirmed += int(ended[linear.Confirmed].Load())
-		verify(t, c, &r, seed, fmt.Sprintf("round-%02d", round))
 	}
-	t.Logf("%d of %d calls confirmed", confirmed, rounds*workers*each)
-	if confirmed < rounds*workers*each/2 {
+	t.Logf("%d of %d calls confirmed", confirmed, rounds*multiCallers*multiCalls)
+	if confirmed < rounds*multiCallers*multiCalls/2 {
 		t.Error("too few calls were confirmed to say anything")
 	}
 }

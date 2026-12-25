@@ -48,10 +48,10 @@ func catalogue(r io.Reader) ([]mutation, error) {
 	return list, nil
 }
 
-// Copy only the Go module inputs. In particular the copy cannot point back
+// Copy only the Go module inputs, so not benchmarks/results. In particular the copy cannot point back
 // into the worktree's Git directory, a data directory or a local cache.
 func copyModule(root, dir string) error {
-	for _, name := range []string{"go.mod", "go.sum", "SPEC.md", "AGENTS.md", "CLAUDE.md"} {
+	for _, name := range []string{"go.mod", "go.sum", "SPEC.md", "AGENTS.md", "CLAUDE.md", "compose.yaml", "compose-5.yaml"} {
 		b, err := os.ReadFile(filepath.Join(root, name))
 		if err != nil {
 			return err
@@ -60,17 +60,28 @@ func copyModule(root, dir string) error {
 			return err
 		}
 	}
-	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs", "deployments"} {
+	for _, name := range []string{"internal", "cmd", "tests", "pkg", "proto", "docs", "deployments", "scripts", "benchmarks/load", "benchmarks/panch"} {
 		if err := os.CopyFS(filepath.Join(dir, name), os.DirFS(filepath.Join(root, name))); err != nil {
 			return err
 		}
 	}
+	// panchbench names the commit in every result, so the copy needs one.
+	for _, args := range [][]string{{"init", "--quiet"}, {"-c", "user.name=mutations", "-c", "user.email=mutations@example.org", "commit", "--quiet", "--allow-empty", "--message=copy"}} {
+		if out, err := command(dir, "git", args...).CombinedOutput(); err != nil {
+			return fmt.Errorf("git %s: %w\n%s", args[0], err, out)
+		}
+	}
 	return nil
 }
+
+// command runs in a copy. A variable such as GIT_DIR, which Git sets for its
+// hooks, would lead it back to the worktree's repository, and the settings of
+// the user could sign the commit or run hooks.
 func command(dir, name string, args ...string) *exec.Cmd {
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(cmd.Environ(), "GOWORK=off", "SEED=", "SIM_SEEDS=", "SIM_BUDGET=")
+	env := slices.DeleteFunc(cmd.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+	cmd.Env = append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1", "GOWORK=off", "SEED=", "SIM_SEEDS=", "SIM_BUDGET=")
 	return cmd
 }
 func apply(dir, file string) error {
