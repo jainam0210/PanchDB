@@ -1,0 +1,21 @@
+--- a/internal/wal/recovery.go
++++ b/internal/wal/recovery.go
+@@ -97,13 +97,17 @@
+ // report success without writing it. Earlier segments cannot be in this state:
+ // nothing is written after a failed sync.
+ func (l *logStore) renew(s *segment) error {
+-	err := l.replace(s.name, func(dst vfs.File) error { return l.copy(dst, s.name, 0, s.size) })
++	err := disk{quiet{l.fs}, l.mode}.replace(s.name, func(dst vfs.File) error { return l.copy(dst, s.name, 0, s.size) })
+ 	if err != nil {
+ 		return fmt.Errorf("renew the last segment: %w", err)
+ 	}
+ 	return nil
+ }
+ 
++type quiet struct{ vfs.FS }
++
++func (quiet) SyncDir(string) error { return nil }
++
+ func (l *logStore) copy(dst vfs.File, name string, from, to int64) error {
+ 	src, err := l.fs.Open(name)
+ 	if err != nil {

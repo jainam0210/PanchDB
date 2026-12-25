@@ -1,0 +1,11 @@
+--- a/internal/kv/image.go
++++ b/internal/kv/image.go
+@@ -42,7 +42,7 @@
+ 		b = le.AppendUint64(b, x.sequence)
+ 		b = le.AppendUint64(b, x.used)
+ 		b = le.AppendUint64(b, r.SessionID)
+-		b = append(b, byte(r.Status), flag(r.Existed), flag(r.Swapped), byte(r.Current))
++		b = append(b, byte(r.Status), flag(r.Existed), 0, byte(r.Current))
+ 		b = blob(b, r.CurrentValue)
+ 		b = le.AppendUint32(b, uint32(len(r.BatchExisted)))
+ 		for _, v := range r.BatchExisted {

@@ -7,6 +7,9 @@ GNU patch. The last recorded run is in `tests/sim/results/mutants.txt`.
 Patches 01 to 16 are the list of SPEC section 14. 14a and 14b omit the directory
 sync at two other places, and 17 ignores the echoed request term. 16a, 18 and 19
 break the code around the core. Their detectors are in the package of that code.
+20 to 26 are mutants that survived in one of the two reviews, or bring back a bug
+that a review found: 20 to 22 are M1, M4 and M5 of REVIEW.md, 23 to 25 are B, D and
+K of REVIEW-2.md, and 26 is the recovery of finding C1.
 
 The runner first requires the whole suite to pass on an unmodified copy. Each
 mutation then gets a fresh copy of the module in the temporary directory, without
@@ -16,8 +19,8 @@ Git metadata, and two separate runs:
    failure, a skip or a timeout fails the run.
 2. TestFaults alone on seeds 1 to `MUTANT_SEEDS` (default 1000). The first seed
    that fails is reported. A miss is reported too and does not fail the run.
-   This run is left out if the detector is outside the simulator, because the
-   simulator does not run the code that the patch changes.
+   This run is left out if the simulator does not run the code that the patch
+   changes.
 
 Notes on some patches:
 
@@ -42,6 +45,14 @@ Notes on some patches:
 - **17** also removes the assertion on read rounds, so that the detector sees the
   wrong read and not only a panic. With the assertion in place, the storm profile
   runs into it within a few seeds.
+- **23** and **24** remove the directory sync that recovery needs now. The lines
+  that the review removed are gone: recovery used to sync the directory alone,
+  and that is not enough after a failed sync.
+- Mutant **M** of REVIEW-2.md, which prunes snapshots before it compacts the log,
+  is not here because it breaks no safety rule. The newest snapshot is durable
+  before both. `TestCompactBeforePrune` pins the documented order.
+- Mutant **U** of REVIEW-2.md breaks the simulated disk and not the database.
+  `TestCrashDuringSyncTears` in `internal/vfs` covers it.
 
 A patch must apply without fuzz. After a change near one, regenerate it from an
 edited copy with `diff -u`, with `a/` and `b/` before the paths.

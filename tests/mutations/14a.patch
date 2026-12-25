@@ -1,12 +1,12 @@
 --- a/internal/snapshot/store.go
 +++ b/internal/snapshot/store.go
-@@ -144,9 +144,6 @@
- 	if err := s.fs.Rename(tmp, name); err != nil {
+@@ -176,9 +176,6 @@
+ 	if err := s.fs.Rename(tmp, s.name(p)); err != nil {
  		return Info{}, s.fail("rename", err)
  	}
 -	if err := s.syncDir(); err != nil {
 -		return Info{}, s.fail("sync directory", err)
 -	}
- 	info, err := verify(s.fs, name, p)
- 	if err != nil {
- 		return Info{}, s.fail("read back", err)
+ 	s.latest = info
+ 	return info, nil
+ }

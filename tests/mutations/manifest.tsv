@@ -21,3 +21,10 @@ id	rule	coverage	package	expected detector
 17	Ignore the echoed request term in replies to a leader	directed	tests/sim	TestOldTermReplies
 18	Drop the request term from the peer protocol mapping	directed	internal/transport	TestEveryFieldCrossesTheWire
 19	Serve a read before its index is applied	directed	internal/node	TestReadWaitsForTheApplier
+20	Report a queued write as refused after a step-down	directed	internal/node	TestQueuedProposalIsNotRefused
+21	Lose the swapped flag of a cached CAS in the snapshot	directed	internal/kv	TestCachedSwapSurvivesRestore
+22	Give up later proposals when an earlier term is lost	directed	internal/node	TestLostTermKeepsLaterProposals
+23	Omit the directory fsync after recovery renews the last segment	directed	internal/node	TestSegmentName
+24	Omit the directory fsync after recovery renews the metadata	directed	internal/node	TestMetaName
+25	Ignore deletes after the first 100 operations of a batch	directed	internal/kv	TestLargestBatch
+26	Sync the old last segment at recovery and do not renew it	crash sweep	internal/node	TestRecoveredStateIsDurable

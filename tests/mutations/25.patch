@@ -1,0 +1,11 @@
+--- a/internal/kv/state.go
++++ b/internal/kv/state.go
+@@ -196,7 +196,7 @@
+ 	case CmdBatch:
+ 		r.BatchExisted = make([]bool, len(c.Ops))
+ 		for i, op := range c.Ops {
+-			r.BatchExisted[i] = s.change(string(op.Key), op.Value, op.Delete)
++			r.BatchExisted[i] = s.change(string(op.Key), op.Value, op.Delete && i < 100)
+ 		}
+ 	}
+ 	return r

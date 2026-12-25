@@ -1,0 +1,15 @@
+--- a/internal/wal/recovery.go
++++ b/internal/wal/recovery.go
+@@ -97,8 +97,11 @@
+ // report success without writing it. Earlier segments cannot be in this state:
+ // nothing is written after a failed sync.
+ func (l *logStore) renew(s *segment) error {
+-	err := l.replace(s.name, func(dst vfs.File) error { return l.copy(dst, s.name, 0, s.size) })
++	f, err := l.fs.OpenAppend(s.name)
+ 	if err != nil {
++		return err
++	}
++	if err = errors.Join(f.Truncate(s.size), l.sync(f), f.Close(), l.syncDir(l.opts.Dir)); err != nil {
+ 		return fmt.Errorf("renew the last segment: %w", err)
+ 	}
+ 	return nil

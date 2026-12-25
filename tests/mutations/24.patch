@@ -1,0 +1,25 @@
+--- a/internal/wal/meta.go
++++ b/internal/wal/meta.go
+@@ -117,6 +117,10 @@
+ 	return m, nil
+ }
+ 
++type quiet struct{ vfs.FS }
++
++func (quiet) SyncDir(string) error { return nil }
++
+ func openMeta(fs vfs.FS, dir string, mode SyncMode) (MetaStore, error) {
+ 	m := &metadata{disk: disk{fs, mode}, name: path.Join(dir, "meta")}
+ 	f, err := fs.Open(m.name)
+@@ -140,7 +144,10 @@
+ 	// The rename that put this file here may not be durable, after a crash of the
+ 	// process or a failed sync, and after a failed one no sync can make it so.
+ 	if mode != SyncNever {
+-		if err = m.store(m.current); err != nil {
++		m.fs = quiet{fs}
++		err = m.store(m.current)
++		m.fs = fs
++		if err != nil {
+ 			return nil, err
+ 		}
+ 	}

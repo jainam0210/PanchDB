@@ -1,0 +1,11 @@
+--- a/internal/node/apply_loop.go
++++ b/internal/node/apply_loop.go
+@@ -165,7 +165,7 @@
+ 
+ func (n *Node) applyStep(step applyStep, s *snapshotter) error {
+ 	if step.lostTerm != 0 {
+-		n.waiters.abandon(func(_, term uint64) bool { return term <= step.lostTerm })
++		n.waiters.abandon(func(uint64, uint64) bool { return true })
+ 		return nil
+ 	}
+ 	for _, item := range step.items {

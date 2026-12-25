@@ -2,13 +2,13 @@ clean suite passed
 01  caught  Commit an older-term entry by counting replicas
     by TestFigure8; random seeds alone: seed 46 (storm): recv 3->1 raft.VoteResponse seq=52: node 1: leader completeness: missing committed index 39 in term 9
 02  caught  Skip the candidate log freshness check
-    by TestStaleCandidate; random seeds alone: seed 1 (mixed): recv 5->3 raft.VoteResponse seq=36: node 3: leader completeness: missing committed index 45 in term 4
+    by TestStaleCandidate; random seeds alone: seed 2 (storm): recv 2->3 raft.VoteResponse seq=55: node 3: acknowledged write missing at 28 term 5
 03  caught  Reply to a vote before syncing
     by TestVoteSyncCuts/file; random seeds alone: seed 1 (mixed): revive: node 1: node: open storage: wal: corrupt
 04  caught  Skip the log fsync
-    by TestAppendSyncBeforeReply; random seeds alone: seed 1 (mixed): revive: node 5: node: open storage: scan data/wal/00000000000000000005-00000000000000000069.seg: wal: corrupt: discontinuous segment
+    by TestAppendSyncBeforeReply; random seeds alone: seed 1 (mixed): revive: node 3: node: open storage: scan data/wal/00000000000000000001-00000000000000000001.seg: wal: corrupt: damaged segment at 1924
 05  caught  Truncate on any overlapping append
-    by TestDelayedShorterAppend; random seeds alone: seed 81 (mixed): recv 1->2 raft.VoteResponse seq=5: node 2: acknowledged write missing at 41 term 3
+    by TestDelayedShorterAppend; random seeds alone: seed 86 (storm): post-heal convergence: condition unmet at virtual time 7000
 06  caught  Use local log end to bound follower commit
     by TestDelayedShorterAppend; random seeds alone: seed 2 (storm): recv 2->3 raft.AppendRequest seq=23: node 3: state-machine safety: conflicting applied prefix through 9
 07  caught  Count duplicate votes
@@ -18,23 +18,23 @@ clean suite passed
 09  caught  Let an already-sent round confirm a read
     by TestReadNeedsFreshRound; random seeds alone: seed 2 (storm): client history non-linearizable
 10  caught  Serve a read before the no-op commits
-    by TestReadWaitsForNoOp; random seeds alone: seed 27 (storm): client history non-linearizable
+    by TestReadWaitsForNoOp; random seeds alone: seed 1 (mixed): client history non-linearizable
 11  caught  Let a stale failure lower nextIndex
-    by TestDelayedAppendFailure; random seeds alone: seed 2 (storm): recv 1->2 raft.AppendResponse seq=11: node 2: leader progress: next 6 for node 1, which matches through 14
+    by TestDelayedAppendFailure; random seeds alone: seed 1 (mixed): recv 1->2 raft.AppendResponse seq=71: node 2: leader progress: next 1 for node 1, which matches through 35
 12  caught  Omit sessions from the snapshot
-    by TestSnapshotSessionRetry; random seeds alone: seed 1 (mixed): recv 1->2 raft.AppendRequest seq=162: node 2: state-machine safety: different images at 76
+    by TestSnapshotSessionRetry; random seeds alone: seed 1 (mixed): recv 5->2 raft.AppendRequest seq=27: node 2: state-machine safety: different images at 26
 13  caught  Compact before the snapshot is durable
-    by TestPowerLossAtEveryCall; random seeds alone: seed 1 (mixed): revive: node 5: node: open storage: verify newest snapshot: snapshot: corrupt
+    by TestPowerLossAtEveryCall; random seeds alone: seed 1 (mixed): revive: node 4: node: open storage: verify newest snapshot: snapshot: corrupt
 14  caught  Omit the directory fsync after a metadata or segment rename
-    by TestVoteSyncCuts/directory; random seeds alone: seed 1 (mixed): revive: node 4: node: open storage: wal: corrupt: entry 27 of term 2, but the current term is 1
+    by TestVoteSyncCuts/directory; random seeds alone: seed 1 (mixed): revive: node 4: node: open storage: wal: corrupt: entry 78 of term 2, but the current term is 1
 14a caught  Omit the directory fsync after a snapshot rename
-    by TestPowerLossAtEveryCall; random seeds alone: seed 6 (storm): revive: node 2: node: open storage: wal: corrupt: gap after snapshot
+    by TestPowerLossAtEveryCall; random seeds alone: seed 1 (mixed): revive: node 3: node: open storage: wal: corrupt: gap after snapshot
 14b caught  Omit the directory fsync after a segment is created
-    by TestAppendSyncCuts/directory; random seeds alone: seed 1 (mixed): revive: node 5: node: open storage: wal: corrupt: gap after snapshot
+    by TestAppendSyncCuts/directory; random seeds alone: seed 3 (storm): revive: node 1: node: open storage: scan data/wal/00000000000000000003-00000000000000000009.seg: wal: corrupt: discontinuous segment
 15  caught  Count the leader before its own sync
     by TestLeaderWaitsForPersisted; random seeds alone: not caught in seeds 1 to 1000
 16  caught  Compare CAS before proposing
-    by TestCASAtApply; random seeds alone: seed 1 (mixed): recv 4->3 raft.AppendRequest seq=85: node 3: state-machine safety: different images at 13
+    by TestCASAtApply; random seeds alone: seed 1 (mixed): client history non-linearizable
 16a caught  Compare CAS in the request handler
     by TestCompetingCompareAndSwap; random seeds alone: not searched, the simulator does not run this code
 17  caught  Ignore the echoed request term in replies to a leader
@@ -43,4 +43,18 @@ clean suite passed
     by TestEveryFieldCrossesTheWire; random seeds alone: not searched, the simulator does not run this code
 19  caught  Serve a read before its index is applied
     by TestReadWaitsForTheApplier; random seeds alone: not searched, the simulator does not run this code
-all 22 mutants caught by their named detectors
+20  caught  Report a queued write as refused after a step-down
+    by TestQueuedProposalIsNotRefused; random seeds alone: not searched, the simulator does not run this code
+21  caught  Lose the swapped flag of a cached CAS in the snapshot
+    by TestCachedSwapSurvivesRestore; random seeds alone: not caught in seeds 1 to 1000
+22  caught  Give up later proposals when an earlier term is lost
+    by TestLostTermKeepsLaterProposals; random seeds alone: not searched, the simulator does not run this code
+23  caught  Omit the directory fsync after recovery renews the last segment
+    by TestSegmentName; random seeds alone: seed 28 (mixed): post-heal election: recv 1->3 raft.VoteResponse seq=5: node 3: leader completeness: missing committed index 22 in term 7
+24  caught  Omit the directory fsync after recovery renews the metadata
+    by TestMetaName; random seeds alone: not caught in seeds 1 to 1000
+25  caught  Ignore deletes after the first 100 operations of a batch
+    by TestLargestBatch; random seeds alone: not caught in seeds 1 to 1000
+26  caught  Sync the old last segment at recovery and do not renew it
+    by TestRecoveredStateIsDurable; random seeds alone: seed 137 (mixed): revive: node 1: node: open storage: scan data/wal/00000000000000000004-00000000000000000048.seg: wal: corrupt: valid frame at 582 after damage
+all 29 mutants caught by their named detectors

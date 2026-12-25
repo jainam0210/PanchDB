@@ -1,0 +1,12 @@
+--- a/internal/node/node.go
++++ b/internal/node/node.go
+@@ -339,6 +339,9 @@
+ 	}
+ 	p := &proposal{data: data, slots: &n.slots, done: make(chan outcome, 1)}
+ 	n.proposals <- p
++	if !n.leads() {
++		return kv.Result{}, ErrNotLeader
++	}
+ 	select {
+ 	case o := <-p.done:
+ 		return o.result, o.err
