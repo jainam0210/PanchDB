@@ -23,7 +23,15 @@ import (
 	"github.com/jainam0210/PanchDB/internal/vfs"
 )
 
-const Limitation = "All nodes share one laptop, one SSD and no real network."
+// Limitation goes into every result. benchmarks/run.py has the same text.
+const Limitation = "All nodes share one laptop, one SSD and no real network. The load is closed-loop: each client sends its next request only after the last reply, so during a stall few requests are made, and the latencies hide how long requests that arrive at a fixed rate would have waited. Recovery reads a warm page cache: a killed process leaves its files in memory, so the times do not include the disk reads after a reboot."
+
+// WarmupDone is the line that says on the standard output that the measurement
+// begins.
+const WarmupDone = "warm-up finished"
+
+// checkEvery is how often Database.Check runs during the measurement.
+const checkEvery = time.Second
 
 type Outcome string
 
@@ -44,6 +52,9 @@ type Database struct {
 	// Filesystems has the filesystem of the data directory behind each endpoint,
 	// as vfs.Filesystem names it.
 	Filesystems map[string]string
+	// Check, if there is one, fails when the measurement is no longer valid. It runs
+	// before, during and after the measured interval.
+	Check func(ctx context.Context) error
 }
 type Open func(endpoints []string, consistency string) (Database, error)
 
@@ -196,8 +207,11 @@ func Run(database string, c Config, args []string, open Open, w io.Writer) error
 	if c.Warmup > 0 {
 		window(c, workers, c.Warmup, 0, nil, nil)
 	}
-	if err = window(c, workers, c.Duration, c.Count, trace, &r); err != nil {
-		return err
+	fmt.Fprintln(w, WarmupDone)
+	valid := watch(db.Check, checkEvery)
+	err = window(c, workers, c.Duration, c.Count, trace, &r)
+	if err = errors.Join(err, valid()); err != nil {
+		return err // and no result file, which somebody could use
 	}
 	file, err := exclusive(c.Output)
 	if err != nil {
@@ -216,6 +230,40 @@ func Run(database string, c Config, args []string, open Open, w io.Writer) error
 		return errors.New("operation target missed before deadline")
 	}
 	return nil
+}
+
+// watch runs check now, at every interval, and when the returned function is
+// called. That function returns the first error.
+func watch(check func(context.Context) error, every time.Duration) func() error {
+	if check == nil {
+		return func() error { return nil }
+	}
+	try := func() error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return check(ctx)
+	}
+	stop, result := make(chan struct{}), make(chan error, 1)
+	go func() {
+		err := try()
+		t := time.NewTicker(every)
+		defer t.Stop()
+		for {
+			select {
+			case <-stop:
+				if err == nil {
+					err = try()
+				}
+				result <- err
+				return
+			case <-t.C:
+				if err == nil {
+					err = try()
+				}
+			}
+		}
+	}()
+	return func() error { close(stop); return <-result }
 }
 
 func window(c Config, workers []Worker, d time.Duration, count uint64, trace io.Writer, r *Result) error {

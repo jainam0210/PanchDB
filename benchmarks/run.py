@@ -3,6 +3,7 @@ import argparse
 import itertools
 import json
 import platform
+import re
 import socket
 import subprocess
 import sys
@@ -14,7 +15,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from cluster import Cluster, ROOT, endpoint, fetch, require, wait_for
 
-LIMIT = "All nodes share one laptop, one SSD and no real network."
+# benchmarks/load has the same text.
+LIMIT = (
+    "All nodes share one laptop, one SSD and no real network. "
+    "The load is closed-loop: each client sends its next request only after the last reply, "
+    "so during a stall few requests are made, and the latencies hide how "
+    "long requests that arrive at a fixed rate would have waited. "
+    "Recovery reads a warm page cache: a killed process leaves its files in memory, "
+    "so the times do not include the disk reads after a reboot.")
+WARMUP_DONE = "warm-up finished"
 CLIENTS = [1, 4, 16, 64]
 GROUPS = [1, 4, 16, 64, 1024]
 MIXES = ["read-only", "write-only", "95/5", "50/50"]
@@ -97,8 +106,21 @@ def command(directory, name, c, trial, mix="write-only", clients=16, size=1024,
             "--count", str(count), "--out", str(directory/(name+".json")), *extra]
 
 
-def run(directory, name, *args, **kwargs):
-    subprocess.run(command(directory, name, *args, **kwargs), check=True, timeout=300, cwd=ROOT)
+def run(directory, name, *args, warmed=None, **kwargs):
+    """warmed is called when the load begins to measure, after its warm-up."""
+    cmd = command(directory, name, *args, **kwargs)
+    if warmed is None:
+        subprocess.run(cmd, check=True, timeout=300, cwd=ROOT)
+    else:
+        with subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, text=True) as proc:
+            try:
+                require(proc.stdout.readline().strip() == WARMUP_DONE, "the load did not begin")
+                warmed()
+                proc.communicate(timeout=300)
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+        require(proc.returncode == 0, f"{name}: the load failed")
     data = json.loads((directory/(name+".json")).read_text())
     if kwargs.get("count"):
         require(data["Successful"] == kwargs["count"], "incomplete log population")
@@ -133,9 +155,8 @@ def separate(d, experiment):
                 leader = c.leader()
                 def frames():
                     return {k: metric(leader, "frame_entries_"+k) for k in ("sum", "count")}
-                run(d, name+"-warm", c, trial, clients=64, warmup="0s", duration="2s")
-                before = frames()
-                run(d, name, c, trial, clients=64, warmup="0s")
+                before = {}
+                run(d, name, c, trial, clients=64, warmed=lambda: before.update(frames()))
                 after = frames()
                 require(c.leader() == leader and after["count"] > before["count"],
                         "invalid frame interval")
@@ -218,12 +239,25 @@ def storage(d, experiment):
 
 
 def compare(d):
-    # Both clusters run sequentially on this machine, with fresh data.
-    for etcd in (False, True):
-        with comparison_cluster(etcd) as c:
-            for mix, trial in itertools.product(MIXES, TRIALS):
+    # One trial of each database in turn, so that a change of the machine during the
+    # experiment affects both. Neither is always the first, and each trial has fresh
+    # data, so that none of them inherits the history of another.
+    for n, (mix, trial) in enumerate(itertools.product(MIXES, TRIALS)):
+        for etcd in (False, True) if n % 2 == 0 else (True, False):
+            with comparison_cluster(etcd) as c:
                 label = "etcd" if etcd else "panch"
                 run(d, f"{label}-{mix.replace('/', '_')}-{trial}", c, trial, mix, etcd=etcd)
+
+
+def etcd_version():
+    """The version on PATH, which must be the one that the client is pinned to."""
+    text = subprocess.check_output(["etcd", "--version"], text=True)
+    found = re.search(r"^etcd Version: (\S+)$", text, re.MULTILINE)
+    pinned = re.search(r"^\s*go\.etcd\.io/etcd/client/v3 v(\S+)$",
+                       (ROOT/"benchmarks/etcd/go.mod").read_text(), re.MULTILINE)
+    require(found and pinned and found[1] == pinned[1],
+            f"etcd {found and found[1]} is on PATH, want {pinned and pinned[1]}")
+    return text
 
 
 @contextmanager
@@ -273,6 +307,7 @@ def main():
     data = ROOT/".data"
     data.mkdir(exist_ok=True)
     kind = filesystem(data)
+    etcd = etcd_version() if args.experiment in ("etcd", "all") else None
     for exp in EXPERIMENTS if args.experiment == "all" else [args.experiment]:
         d = results/f"{exp}-{time.time_ns()}"
         d.mkdir(parents=True)
@@ -280,7 +315,7 @@ def main():
                commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                revision=subprocess.check_output(["git", "describe", "--always", "--dirty",
                                                 "--abbrev=12"], text=True).strip(),
-               etcd=subprocess.check_output(["etcd", "--version"], text=True) if exp == "etcd" else None,
+               etcd=etcd if exp == "etcd" else None,
                data_directory=str(data), data_filesystem=kind, limitation=LIMIT)
         if exp == "matrix":
             workload_matrix(d)

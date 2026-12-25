@@ -2,8 +2,10 @@
 import argparse
 import collections
 import html
+import itertools
 import json
 import math
+import textwrap
 from pathlib import Path
 
 
@@ -21,21 +23,22 @@ def series(directory):
     for path in sorted(directory.glob("*.json")):
         row = json.loads(path.read_text())
         name = path.stem
-        if name == "manifest" or name.endswith("-warm"):
+        if name == "manifest":
             continue
         if "LatencyUS" in row:
             for outcome in ("Successful", "Failed", "Uncertain"):
-                hist = collections.Counter()
-                for key, buckets in row["LatencyUS"].items():
-                    if key.split("/")[1] == outcome.lower():
-                        hist.update({int(k): v for k, v in buckets.items()})
-                if sum(hist.values()) != row[outcome]:
+                hists = {key.split("/")[0]: {int(k): v for k, v in buckets.items()}
+                         for key, buckets in row["LatencyUS"].items()
+                         if key.split("/")[1] == outcome.lower()}
+                if sum(sum(h.values()) for h in hists.values()) != row[outcome]:
                     raise ValueError(f"{name} histogram mismatch")
                 data[outcome+" calls"][name] = row[outcome]
                 if outcome == "Successful":
                     data["Successful calls per second"][name] = row[outcome]*1e9/row["ElapsedNS"]
-                    for p in (50, 95, 99):
-                        data[f"p{p} successful latency (us)"][name] = percentile(hist, p/100)
+                    # Reads and writes cost so different amounts that a percentile
+                    # of both together would describe neither.
+                    for (op, hist), p in itertools.product(hists.items(), (50, 95, 99)):
+                        data[f"p{p} successful {op} latency (us)"][name] = percentile(hist, p/100)
         elif name.endswith("-events"):
             for field in ("detected", "elected", "first_write"):
                 data[field+" after kill (ms)"][name] = (row[field+"_ns"]-row["kill_ns"])/1e6
@@ -63,16 +66,20 @@ def render(directory, output):
     output.mkdir(parents=True, exist_ok=True)
     for title, rows in charts.items():
         maximum = max(rows.values()) or 1
-        height = len(rows)*24+100
+        notes = textwrap.wrap(manifest["commit"]+" · "+manifest["limitation"], 135)
+        top = 60+len(notes)*18
+        height = len(rows)*24+top+20
         with (output/(title.replace(" ", "-")+".svg")).open("w") as f:
             print(f'<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="{height}">',
                   '<rect width="100%" height="100%" fill="white"/>',
                   '<g font-family="monospace" font-size="13" fill="#16364b">',
                   f'<text x="16" y="24" font-size="17">{html.escape(title)}</text>',
-                  f'<text x="16" y="50">{html.escape(manifest["commit"]+" · "+manifest["limitation"])}</text>',
-                  file=f)
+                  # The lines below are cut to the width. This has the text in one piece.
+                  f'<desc>{html.escape(manifest["limitation"])}</desc>', file=f)
+            for i, line in enumerate(notes):
+                print(f'<text x="16" y="{50+i*18}">{html.escape(line)}</text>', file=f)
             for i, (label, v) in enumerate(rows.items()):
-                y = 80+i*24
+                y = top+i*24
                 width = 530*v/maximum
                 print(f'<text x="16" y="{y}">{html.escape(label)}</text>',
                       f'<rect x="440" y="{y-13}" width="{width}" height="16" fill="#137c78"/>',

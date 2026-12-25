@@ -15,6 +15,9 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
+// pinned is the only etcd version that is compared: the one of the client in go.mod.
+const pinned = "3.6.5"
+
 func main() {
 	var dirs string
 	open := func(endpoints []string, mode string) (load.Database, error) {
@@ -42,9 +45,27 @@ func open(endpoints []string, mode string, dirs []string) (load.Database, error)
 		}
 		filesystems[endpoints[i]] = name
 	}
-	client, err := clientv3.New(clientv3.Config{Endpoints: endpoints, DialTimeout: 5 * time.Second})
+	// A follower would forward each request to the leader. The client of PanchDB finds
+	// the leader and stays with it, so this one does the same.
+	control, err := clientv3.New(clientv3.Config{Endpoints: endpoints, DialTimeout: 5 * time.Second})
 	if err != nil {
 		return load.Database{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	members := map[string]member{}
+	for _, e := range endpoints {
+		if members[e], err = status(ctx, control, e); err != nil {
+			return load.Database{}, errors.Join(err, control.Close())
+		}
+	}
+	leader, err := findLeader(members)
+	if err != nil {
+		return load.Database{}, errors.Join(err, control.Close())
+	}
+	client, err := clientv3.New(clientv3.Config{Endpoints: []string{leader}, DialTimeout: 5 * time.Second})
+	if err != nil {
+		return load.Database{}, errors.Join(err, control.Close())
 	}
 	worker := func(ctx context.Context, key, value []byte) load.Outcome {
 		if value == nil {
@@ -59,6 +80,63 @@ func open(endpoints []string, mode string, dirs []string) (load.Database, error)
 		return load.Success
 	}
 	return load.Database{
-		NewWorker: func() load.Worker { return worker }, Close: func() { client.Close() }, Filesystems: filesystems,
+		NewWorker: func() load.Worker { return worker }, Filesystems: filesystems,
+		Close: func() { client.Close(); control.Close() },
+		Check: func(ctx context.Context) error {
+			now, err := status(ctx, control, leader)
+			if err != nil {
+				return err
+			}
+			return stillLeads(members[leader], now)
+		},
 	}, nil
+}
+
+// member is what one member says about itself and its leader.
+type member struct {
+	version          string
+	id, leader, term uint64
+}
+
+func status(ctx context.Context, c *clientv3.Client, endpoint string) (member, error) {
+	s, err := c.Status(ctx, endpoint)
+	if err != nil {
+		return member{}, fmt.Errorf("status of %s: %w", endpoint, err)
+	}
+	return member{s.Version, s.Header.MemberId, s.Leader, s.RaftTerm}, nil
+}
+
+// findLeader returns the endpoint of the leader. All members must have the pinned
+// version and agree on the leader and its term.
+func findLeader(members map[string]member) (string, error) {
+	leader := ""
+	var first member
+	for endpoint, s := range members {
+		if s.version != pinned {
+			return "", fmt.Errorf("%s runs etcd %s, want %s", endpoint, s.version, pinned)
+		}
+		if first.version == "" {
+			first = s
+		}
+		if s.leader != first.leader || s.term != first.term {
+			return "", errors.New("the members do not agree on a leader")
+		}
+		if s.id == s.leader {
+			leader = endpoint
+		}
+	}
+	if leader == "" {
+		return "", errors.New("no endpoint is the leader")
+	}
+	return leader, nil
+}
+
+// stillLeads compares the terms too. A leader that lost its place and won it back
+// has another one, and the requests in between were forwarded or failed.
+func stillLeads(before, now member) error {
+	if now.leader != before.leader || now.term != before.term {
+		return fmt.Errorf("the leader changed during the run: member %x in term %d, now %x in term %d",
+			before.leader, before.term, now.leader, now.term)
+	}
+	return nil
 }
