@@ -140,11 +140,15 @@ A frame is valid only in its segment and at its offset, because the checksum of 
 
 `internal/transport` has one sender goroutine per peer. It takes requests from a bounded queue and starts up to 16 calls. Each request ends once: with a response, or with `SendFailed` for a full queue, a fault, a deadline, a missing snapshot or shutdown. Snapshots go through a client stream in chunks of 256 KiB. The receiver writes, syncs and verifies a staged file before the core hears of it.
 
-Before a request reaches the core, the transport checks cluster, sender, addressee and that entries are contiguous, because the core treats a malformed message as a fatal error. Faults are applied in the same place for requests, chunks and replies. `TestEveryFieldCrossesTheWire` sends every message with every field set, which catches a field that the mapping forgets.
+Before a message reaches the core, the transport checks cluster, sender and addressee, that entries are contiguous and fit into the log, and that no term or index is above 2^62. A reply must also repeat the fields of its request, such as the sequence, the entry count and the read round. The core treats a malformed message as a fatal error, so a refused reply ends the request with `SendFailed` instead. `TestMalformedPeerReplies` shows it with real processes. Warnings about refused messages are limited, one of a kind for each peer in 10 seconds. Faults are applied in the same place for requests, chunks and replies. `TestEveryFieldCrossesTheWire` sends every message with every field set, which catches a field that the mapping forgets.
 
 ## Client services and library
 
+A server bounds the memory of a request before it is decoded. The receive limit is the largest request that the configured limits allow. A codec counts the operations of a batch in the encoded bytes, because an empty one takes 2 bytes there and about a hundred times as much when it is decoded. Few large requests are decoded at the same time, and each connection has a limited number of streams and small headers. The number of connections is not limited, so clients that open many of them can still use much memory. `TestWorstRequestsAtOnce` measures 64 requests at once.
+
 The handlers in `internal/server` check limits, encode a command and propose it. They never look at the state to decide a write; in particular, CAS is compared at apply time (`TestCompetingCompareAndSwap`). Both linearizable read modes pass the same table of tests.
+
+`pkg/client` checks the size of a request, and the number of operations of a batch, before it sends anything. No node would read a larger one, and the client could not tell that from a lost request. For a cluster with other limits, set `MaxBatchOps` and `MaxRequestBytes`.
 
 `pkg/client` keeps a pool of sessions with one outstanding write each. All attempts of a write use the same session and sequence. The outcome depends on all attempts, not on the last one:
 

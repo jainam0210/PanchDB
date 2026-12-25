@@ -273,7 +273,7 @@ Commands: `BARRIER`, `REGISTER_SESSION`, `PUT`, `DELETE`, `CAS`, `BATCH`. State:
 - **Applier goroutine:** applies in index order and completes waiters.
 - **One sender goroutine per peer**, with bounded queues. Heartbeats may be dropped and replaced by newer ones.
 - Waiters are keyed by index and term. If a different term is applied at that index, the proposal definitely did not commit there. On step-down, unresolved waiters return `OUTCOME_UNKNOWN`.
-- At most 4,096 pending proposals, and at most `limits.pending_bytes` of commands in them, by default 64 MiB. Beyond either, return `RESOURCE_EXHAUSTED` before proposing. A configuration whose byte limit is below the largest possible entry is refused.
+- At most `limits.pending_proposals` pending proposals, from 1 to 4,096 and by default 4,096, and at most `limits.pending_bytes` of commands in them, by default 64 MiB. Beyond either, return `RESOURCE_EXHAUSTED` before proposing. A configuration whose byte limit is below the largest possible entry is refused.
 - Shutdown: stop accepting requests, fail waiters, stop the loop, close files, join every goroutine. goleak checks this. The first storage error is reported and gives a non-zero exit code, also if it happens after shutdown has begun or in the snapshot worker.
 
 Defaults: tick 10 ms, heartbeat 50 ms, election timeout 500 to 1000 ms. Reject a configuration whose minimum election timeout is less than 5 heartbeats.
@@ -288,6 +288,10 @@ Admin:    SetFault, ClearFaults, TriggerSnapshot
 ```
 
 - Peer and client services listen on separate ports. Every peer request carries the cluster ID and sender ID, and mismatches are refused.
+- The transport checks every peer message before the core sees it. A reply must repeat the sequence number of its request, and the reply to an append or a snapshot also its term and position, with the entry count and the read round. A term or index above 2^62 is refused, and so is an entry that is larger than the log accepts. A refused reply counts as `SendFailed`. A committed entry that does not decode still stops the node.
+- A refused peer message is logged without any oversized content, and the same warning about the same peer at most once in 10 seconds. All senders that are not peers count as one.
+- A server receives client messages up to the largest request that its limits allow, by default about 2 MiB, with at most 128 streams on each connection and 16 KiB of headers. It refuses a batch with too many operations before decoding them, and decodes at most 4 requests above 64 KiB at the same time. The number of connections is not limited.
+- A status reply shows one state: applied <= commit <= last, and a role that belongs to its term.
 - Admin fault calls work only with `fault_injection: true`. The server logs a warning when it is on.
 - Client replies include node ID, term, applied index and leader hint.
 - Listen addresses default to loopback. In Compose, ports are published on `127.0.0.1` only.
@@ -307,9 +311,10 @@ Each write has one of three outcomes:
 
 - Retries reuse the same session and sequence, within the caller's deadline (default 5 s). Backoff is exponential with jitter, 25 ms to 400 ms.
 - If a write was possibly sent and the deadline passes, or its session expired, return `ErrUncertain`. Never turn it into a plain failure.
+- Before the first attempt, check the encoded size of every request, reads included, and the number of operations of a batch. A request above the limit is `ErrInvalid` and is never sent. The limits are options, which must match a cluster with other limits than the default ones.
 - Follow the leader hint, otherwise rotate through endpoints.
 
-CLI: `put`, `get`, `delete`, `cas`, `batch`, `scan`, `status`, `members`, `leader`, `snapshot`, `fault`. Options: `--endpoints`, `--timeout`, `--output text|json`, `--consistency linearizable|log|stale`, `--verbose`. Errors are one short sentence, and `--verbose` adds the full text with the details of gRPC. Exit codes: 0 success, 1 definite failure, 2 usage, 3 key not found or CAS mismatch, 4 uncertain, 5 cluster unavailable.
+CLI: `put`, `get`, `delete`, `cas`, `batch`, `scan`, `status`, `members`, `leader`, `snapshot`, `fault`. Options: `--endpoints`, `--timeout`, `--output text|json`, `--consistency linearizable|log|stale`, `--verbose`, and `--max-ops` for `batch`. Errors are one short sentence, and `--verbose` adds the full text with the details of gRPC. Exit codes: 0 success, 1 definite failure, 2 usage, 3 key not found or CAS mismatch, 4 uncertain, 5 cluster unavailable.
 
 `status` queries every endpoint and labels each row as that node's own view. `panchbench` holds the load generator.
 
@@ -366,9 +371,10 @@ Named scenarios are also required: paper Figures 7 and 8, split vote, stale cand
 - Closed-loop load generator in Go with fixed seeds, warm-up, measured window, and full latency histograms. Raw results go to `benchmarks/results/` with commit, environment and command.
 - Matrix: 1, 3 and 5 nodes; read-only, write-only, 95/5 and 50/50; clients 1, 4, 16, 64; values 100 B, 1 KiB, 16 KiB. Full matrix for 3 nodes, a documented subset for the rest. Three trials each.
 - Separate experiments: sync `always` against `never`; the three read modes; added network delay through fault injection; group-commit batch size; failover (at least 20 leader kills: detection, election, first successful write, uncertain requests); recovery against log size, with and without a snapshot; compaction disk usage.
-- etcd comparison: same machine, three nodes, durable writes and linearizable reads on both sides, same generator through a small adapter. Explain the results; do not aim to win.
+- etcd comparison: same machine, three nodes, durable writes and linearizable reads on both sides, same generator through a small adapter. Requests go directly to the etcd leader, which must stay the leader for the whole run. The databases alternate trial by trial, each with a fresh cluster. Another etcd version than the pinned one is refused. Explain the results; do not aim to win.
 - Every data directory must be on a disk. The scripts and load generators refuse tmpfs, where a sync is not durable, and record the filesystem of each directory.
-- State the main limitation in every report: all nodes share one laptop, one SSD and no real network.
+- Report the latency of reads and of writes separately.
+- State the main limitations in every report: all nodes share one laptop, one SSD and no real network; the load is closed-loop, which hides how long requests at a fixed rate would wait during a stall; and recovery reads a warm page cache.
 
 ## 16. Deployment
 

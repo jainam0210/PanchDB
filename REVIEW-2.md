@@ -50,7 +50,7 @@ Step 3 is a retry of a failed fsync, spread over two processes. The comment in `
 
 ## C2 (High): one batch request can exhaust a node's memory
 
-**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+**Status (step 8b):** FIXED. The receive limit follows from the configured limits (D128), the operations of a batch are counted before they are decoded (D129), and streams, headers and concurrent decoding are bounded (D130). `pkg/client` refuses such a batch itself (D131). Tests: `TestWorstRequestsAtOnce` and `TestLargestLegalRequests` against a real process, `TestCodecDecodesOrRefuses`, `TestTooManyOps`, `TestFewLargeRequestsAreDecodedAtOnce`, `TestLargestLegalRequestsFit`, `TestOversizedRequestsAreNotSent`, and mutation 30. The peak memory for 64 requests at once is in `tests/integration/results/requests.txt`, and that of the old code in `requests-before.txt` next to it. `zzwire-before-memory.txt` there repeats the measurement below on the code after step 8a, without the case of four batches. The number of connections is still not limited, so more requests at once take more memory.
 
 **Where:** `internal/server/server.go:99` (17 MiB messages, no bound on concurrent requests), `internal/server/kv.go:152-164` (the batch is converted in full before `Check` at line 66).
 
@@ -134,7 +134,7 @@ A crash alone does not cause this, so it is outside the pure crash model. But th
 
 ## C6 (Medium): malformed peer messages reach the core
 
-**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+**Status (step 8b):** FIXED. The transport compares each reply with its request (D133), refuses terms and indexes above 2^62 (D132) and entries that the log does not accept, before the core sees anything. A committed command that does not decode still stops the node. Tests: `TestMalformedPeerRequests`, `TestMalformedPeerReplies` and `TestUndecodableCommittedEntryStopsTheNode` against real processes, `TestRepliesMustAnswerTheirRequest`, `TestNumbersOutOfRangeAreRefused`, `TestCheckAppend`, and mutation 29. The cases below, repeated on the code after step 8a: `zzwire-before-reply.txt`, `zzwire-before-wire.txt` and `zzwire-before-term.txt` in `tests/integration/results/`.
 
 **Where:** `internal/transport/convert.go:80-96` (requests), `internal/transport/peer.go:211-223` (only the header of a reply is checked), assertions at `internal/raft/replication.go:111` and `:139`.
 
@@ -170,7 +170,7 @@ Mutants B and D delete these calls. The unit tests and 2,000 random fault seeds 
 
 ## C8 (Medium): the etcd comparison is uneven
 
-**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+**Status (step 8b):** FIXED. Requests go to the etcd leader only, and a run in which it changes fails (D136). The databases alternate trial by trial, each with a fresh cluster, and another etcd version is refused. Tests: `TestFindLeader`, `TestStillLeads`, `TestRunIsChecked`, `TestWatch`, `test_comparison_alternates_on_fresh_clusters`, `test_only_the_pinned_etcd_is_compared`.
 
 **Where:** `benchmarks/panch/client.go:48-52` and `108`, `benchmarks/etcd/main.go:45`, `benchmarks/run.py:220-226`.
 
@@ -184,7 +184,7 @@ Durability and read consistency are fair: etcd runs with its default fsync setti
 
 ## C9 (Low): oversized client requests give the wrong error
 
-**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+**Status (step 8b):** FIXED. The client checks the encoded size of every request, reads included, before the first attempt (D131). Tests: `TestOversizedRequestsAreNotSent`, `TestLargestLegalRequests`. The cases below, repeated on the code after step 8a: `tests/integration/results/zzwire-before-errors.txt`.
 
 **Where:** `pkg/client/client.go:314-335`, `pkg/client/kv.go:109-128`.
 
@@ -204,6 +204,8 @@ Durability and read consistency are fair: etcd runs with its default fsync setti
 
 **Status (step 8a):** FIXED. `limits.pending_bytes`, by default 64 MiB (D123). Test: `TestPendingBytesAreBounded`.
 
+**Measured again (step 8b):** the reviewer's `zzwire pending`, which sends everything on one connection, now peaks at 383 to 395 MB for 256, 512 and 1,024 pending puts alike. After step 8a alone it was 610, 612 and 985 MB, because the refused requests were still received and decoded. The raw output is in `zzwire-after-pending.txt` and `zzwire-before-pending.txt` in `tests/integration/results/`. `TestPendingWritesMemory` repeats this for one and for many connections, and requires that the same load, sent again and again, does not raise the peak. Its record is `tests/integration/results/pending.txt`. It also shows the limit of the fix: what arrives at the same moment is not bounded across connections, so 512 puts of 1 MiB at once on 16 connections still peak at about 1.1 GiB.
+
 **Where:** `internal/node/node.go:319` (`slots.take` in `Propose`), SPEC line 259.
 
 **Failure:** the leader can still elect itself and send heartbeats, but its followers do not confirm entries, for example because their disks hang. Clients keep writing 1 MiB values, which are valid. Every proposal keeps its slot and stays in the log in memory.
@@ -214,7 +216,7 @@ Durability and read consistency are fair: etcd runs with its default fsync setti
 
 ## C11 (Low): refused peer messages are logged whole
 
-**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+**Status (step 8b):** FIXED. A cluster ID above 1 KiB is neither logged nor returned, and equal warnings about one peer are limited (D134). Tests: `TestRefusalsAreShortAndRare`, `TestWarningsComeBack`, `TestFlappingPeerIsReportedRarely`, `TestMalformedPeerRequests`. The growth of the log, repeated on the code after step 8a: `tests/integration/results/zzwire-before-errors.txt`.
 
 **Where:** `internal/transport/grpc.go:163` and `internal/transport/serve.go:22-23`.
 
@@ -240,7 +242,7 @@ A related gap at line 144: images are compared only if one was recorded at exact
 
 ## C13 (Low): what the benchmark reports leave out
 
-**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+**Status (step 8b):** FIXED. Plots show reads and writes separately. The README, every result, manifest and plot say that the load is closed-loop and what that hides, and that recovery reads a warm page cache. The group-commit run warms up in the same process (D137). Tests: `test_reads_and_writes_are_plotted_apart`, `test_every_report_states_its_limits`, `test_warmed_is_called_between_warmup_and_result`, `test_group_commit_warms_up_in_the_same_process`.
 
 - **Mixed latencies:** `benchmarks/plot.py:26-38` merges reads and writes into one histogram before taking percentiles. In the 95/5 mix the p50 describes only reads and the p99 mostly writes. **Fix:** report them separately. The raw files already have both.
 - **Closed loop:** each worker waits for its reply before the next request. During a stall no new requests are issued, so the p99 understates what clients with a fixed rate would see. The README does not mention this. **Fix:** say so.

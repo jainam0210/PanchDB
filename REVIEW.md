@@ -20,7 +20,7 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 
 ### X2 · Low · Status can report an impossible applied index
 
-**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+**Status (step 8b):** FIXED. A status reply reads the applied index first and then one published status for everything else (D135). Tests: `TestStatusIsConsistent`, which failed in 8 of 8 runs on the old code, and `TestStatusRoleBelongsToItsTerm`, which failed in 5 of 8, because a wrong pair exists only at the moment of a role change.
 
 **Where** — `internal/server/cluster.go:28–35`, `internal/server/kv.go:25–31`, `internal/node/loop.go:170–188`.
 
@@ -80,7 +80,7 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 
 ### X7 · Low · Configuration bypasses the 4,096 pending-proposal ceiling
 
-**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+**Status (step 8b):** FIXED. `pending_proposals` must be from 1 to 4,096 in the configuration and in `node.Open`. Tests: `TestPendingProposalsRange` in both packages, `TestParseRejects`.
 
 **Where** — `internal/config/config.go:229–242`, `internal/server/server.go:167–175`, `internal/node/node.go:137–166,319–323`.
 
@@ -104,7 +104,7 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 
 ## Additional mutation trials
 
-**Status (step 8a):** M1, M4 and M5 are in the catalogue as 20, 21 and 22, each with a named detector. M3 and M7 are DEFERRED to step 8b, as planned by the owner.
+**Status (step 8a):** M1, M4 and M5 are in the catalogue as 20, 21 and 22, each with a named detector. **Step 8b:** M3 and M7 are there as 27 and 28. Their detectors are `TestOnceUncertainAlwaysUncertain` and `TestSnapshotChunksMustBeInOrder`.
 
 Each trial makes one change outside the catalogue in `tests/mutations/manifest.tsv`. For example, M1 ran as `GOMAXPROCS=5 SIM_SEEDS=1-1000 go test -overlay .experiments/M1.json -count=1 -timeout 4m ./...`. Each later trial used its own numbered overlay. A survivor passed this command. The race run, extra probes and real-process tests are separate.
 
