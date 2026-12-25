@@ -292,7 +292,7 @@ Each write has one of three outcomes:
 - If a write was possibly sent and the deadline passes, or its session expired, return `ErrUncertain`. Never turn it into a plain failure.
 - Follow the leader hint, otherwise rotate through endpoints.
 
-CLI: `put`, `get`, `delete`, `cas`, `batch`, `scan`, `status`, `members`, `leader`, `snapshot`, `fault`. Options: `--endpoints`, `--timeout`, `--output text|json`, `--consistency linearizable|log|stale`. Exit codes: 0 success, 1 definite failure, 2 usage, 3 key not found or CAS mismatch, 4 uncertain, 5 cluster unavailable.
+CLI: `put`, `get`, `delete`, `cas`, `batch`, `scan`, `status`, `members`, `leader`, `snapshot`, `fault`. Options: `--endpoints`, `--timeout`, `--output text|json`, `--consistency linearizable|log|stale`, `--verbose`. Errors are one short sentence, and `--verbose` adds the full text with the details of gRPC. Exit codes: 0 success, 1 definite failure, 2 usage, 3 key not found or CAS mismatch, 4 uncertain, 5 cluster unavailable.
 
 `status` queries every endpoint and labels each row as that node's own view. `panchbench` holds the load generator.
 

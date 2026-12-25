@@ -70,9 +70,9 @@ func node(views []view, id uint64) (view, error) {
 		}
 	}
 	if len(missing) > 0 {
-		return view{}, &exitError{exitUnavailable, fmt.Errorf("node %d was not found, and no answer came from %s", id, strings.Join(missing, ", "))}
+		return view{}, &exitError{code: exitUnavailable, err: fmt.Errorf("node %d was not found, and no answer came from %s", id, strings.Join(missing, ", "))}
 	}
-	return view{}, &exitError{exitFailure, fmt.Errorf("node %d is not behind any of the endpoints", id)}
+	return view{}, &exitError{code: exitFailure, err: fmt.Errorf("node %d is not behind any of the endpoints", id)}
 }
 
 // leader returns the leader of the highest term that anybody reports to lead. An
@@ -86,7 +86,7 @@ func leader(views []view) (view, error) {
 		}
 	}
 	if best < 0 {
-		return view{}, &exitError{exitUnavailable, errors.New("no endpoint reports to be the leader")}
+		return view{}, &exitError{code: exitUnavailable, err: errors.New("no endpoint reports to be the leader")}
 	}
 	return views[best], nil
 }
@@ -101,7 +101,7 @@ func nodeError(v view, err error) error {
 	case codes.FailedPrecondition, codes.InvalidArgument, codes.Internal, codes.Unimplemented:
 		code = exitFailure
 	}
-	return &exitError{code, fmt.Errorf("%s: %w", v.endpoint, err)}
+	return &exitError{code, fmt.Errorf("%s: %w", v.endpoint, err), v.endpoint + ": " + explain(err)}
 }
 
 // surveyed makes a command that first asks every endpoint.
@@ -117,6 +117,14 @@ func (o *options) surveyed(use, short string, args cobra.PositionalArgs, run fun
 
 func roleName(r pb.Role) string { return strings.ToLower(strings.TrimPrefix(r.String(), "ROLE_")) }
 
+// noAnswer says why a node has no status to show.
+func (o *options) noAnswer(v view) string {
+	if o.verbose {
+		return v.err.Error()
+	}
+	return explain(v.err)
+}
+
 func (o *options) printStatus(_ context.Context, views []view, w io.Writer, _ []string) error {
 	// Scripts depend on this form: one object per endpoint, whether it answered
 	// or not.
@@ -130,14 +138,14 @@ func (o *options) printStatus(_ context.Context, views []view, w io.Writer, _ []
 	for i, v := range views {
 		rows[i].Endpoint = v.endpoint
 		if v.err != nil {
-			rows[i].Error = v.err.Error()
+			rows[i].Error = o.noAnswer(v)
 			continue
 		}
 		answered = true
 		// Zero values are included, so that a script can rely on every field.
 		b, err := protojson.MarshalOptions{EmitUnpopulated: true}.Marshal(v.status)
 		if err != nil {
-			return &exitError{exitFailure, err}
+			return &exitError{code: exitFailure, err: err}
 		}
 		rows[i].Status = b
 	}
@@ -147,7 +155,7 @@ func (o *options) printStatus(_ context.Context, views []view, w io.Writer, _ []
 		fmt.Fprintln(t, "ENDPOINT\tNODE\tROLE\tTERM\tLEADER\tCOMMIT\tAPPLIED\tLAST\tSNAPSHOT\tKEYS\tSESSIONS\tNOTES")
 		for _, v := range views {
 			if v.err != nil {
-				fmt.Fprintf(t, "%s\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\tno answer: %s\n", v.endpoint, status.Convert(v.err).Message())
+				fmt.Fprintf(t, "%s\t-\t-\t-\t-\t-\t-\t-\t-\t-\t-\tno answer: %s\n", v.endpoint, o.noAnswer(v))
 				continue
 			}
 			s, h := v.status, v.status.GetHeader()
@@ -164,14 +172,14 @@ func (o *options) printStatus(_ context.Context, views []view, w io.Writer, _ []
 		_ = t.Flush() // like Fprintf, which hides the same errors
 	})
 	if err == nil && !answered {
-		err = &exitError{exitUnavailable, errors.New("no endpoint answered")}
+		err = &exitError{code: exitUnavailable, err: errors.New("no endpoint answered")}
 	}
 	return err
 }
 
 func clusterCommands(o *options) []*cobra.Command {
 	members := o.surveyed("members", "List the configured members", cobra.NoArgs, func(ctx context.Context, views []view, w io.Writer, _ []string) error {
-		err := error(&exitError{exitUnavailable, errors.New("no endpoint answered")})
+		err := error(&exitError{code: exitUnavailable, err: errors.New("no endpoint answered")})
 		for _, v := range views {
 			if v.err != nil {
 				continue
@@ -357,6 +365,7 @@ link is healthy again.`
 		// Clear what can be reached first, and then report the rest. A node that
 		// is down has no faults, but from here it looks like one that is cut off.
 		var failed []error
+		var short []string
 		code := exitUnavailable
 		for _, v := range views {
 			err := nodeError(v, v.err)
@@ -367,13 +376,15 @@ link is healthy again.`
 			if err == nil {
 				continue
 			}
-			failed = append(failed, err)
+			failed = append(failed, errors.Unwrap(err))
+			short = append(short, err.Error())
 			if e := (*exitError)(nil); errors.As(err, &e) && e.code == exitFailure {
 				code = exitFailure
 			}
 		}
 		if len(failed) > 0 {
-			return &exitError{code, fmt.Errorf("faults are cleared on %d of %d nodes: %w", len(views)-len(failed), len(views), errors.Join(failed...))}
+			text := fmt.Sprintf("faults are cleared on %d of %d nodes: ", len(views)-len(failed), len(views))
+			return &exitError{code, fmt.Errorf("%s%w", text, errors.Join(failed...)), text + strings.Join(short, ", ")}
 		}
 		return done(w, "all faults are cleared")
 	})

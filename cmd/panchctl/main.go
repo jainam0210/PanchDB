@@ -29,23 +29,32 @@ const (
 type exitError struct {
 	code int
 	err  error
+	// short replaces the text of err if that is made for logs. --verbose shows
+	// both.
+	short string
 }
 
-func (e *exitError) Error() string { return e.err.Error() }
+func (e *exitError) Error() string {
+	if e.short != "" {
+		return e.short
+	}
+	return e.err.Error()
+}
 func (e *exitError) Unwrap() error { return e.err }
 
 // clientError chooses the exit code for an error of the client library.
 func clientError(err error) error {
-	switch {
-	case err == nil:
+	if err == nil {
 		return nil
-	case errors.Is(err, client.ErrUncertain):
-		return &exitError{exitUncertain, err}
-	case errors.Is(err, client.ErrUnavailable):
-		return &exitError{exitUnavailable, err}
-	default:
-		return &exitError{exitFailure, err}
 	}
+	code := exitFailure
+	switch {
+	case errors.Is(err, client.ErrUncertain):
+		code = exitUncertain
+	case errors.Is(err, client.ErrUnavailable):
+		code = exitUnavailable
+	}
+	return &exitError{code, err, explainClient(err)}
 }
 
 type options struct {
@@ -53,6 +62,7 @@ type options struct {
 	timeout     time.Duration
 	output      string
 	consistency string
+	verbose     bool
 }
 
 var consistencies = map[string]client.Consistency{
@@ -83,7 +93,8 @@ func (o *options) validate() error {
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	cmd := newRoot()
+	var o options
+	cmd := newRoot(&o)
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
@@ -94,13 +105,15 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintln(stderr, "panchctl:", err)
 	var e *exitError
 	if errors.As(err, &e) {
+		if o.verbose && e.short != "" {
+			fmt.Fprintln(stderr, "details:", e.err)
+		}
 		return e.code
 	}
 	return exitUsage
 }
 
-func newRoot() *cobra.Command {
-	var o options
+func newRoot(o *options) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "panchctl",
 		Short: "Command-line client of PanchDB",
@@ -118,8 +131,9 @@ CAS mismatch, 4 uncertain write, 5 cluster or node unavailable.`,
 	f.DurationVar(&o.timeout, "timeout", 5*time.Second, "deadline for the whole command, with retries")
 	f.StringVar(&o.output, "output", "text", "text or json")
 	f.StringVar(&o.consistency, "consistency", "linearizable", "for reads: linearizable, log or stale")
-	root.AddCommand(dataCommands(&o)...)
-	root.AddCommand(clusterCommands(&o)...)
-	root.AddCommand(faultCommand(&o))
+	f.BoolVar(&o.verbose, "verbose", false, "show the full text of errors, with the details of gRPC")
+	root.AddCommand(dataCommands(o)...)
+	root.AddCommand(clusterCommands(o)...)
+	root.AddCommand(faultCommand(o))
 	return root
 }

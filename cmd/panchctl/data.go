@@ -95,7 +95,7 @@ func dataCommands(o *options) []*cobra.Command {
 			}
 		})
 		if err == nil && !r.Found {
-			err = &exitError{exitNoMatch, errors.New("key not found")}
+			err = &exitError{code: exitNoMatch, err: errors.New("key not found")}
 		}
 		return err
 	})
@@ -158,7 +158,7 @@ func dataCommands(o *options) []*cobra.Command {
 				}
 			})
 			if err == nil && !r.Swapped {
-				err = &exitError{exitNoMatch, errors.New("not swapped: " + mismatch)}
+				err = &exitError{code: exitNoMatch, err: errors.New("not swapped: " + mismatch)}
 			}
 			return err
 		})

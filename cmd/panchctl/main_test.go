@@ -112,6 +112,25 @@ func ctl(t *testing.T, want int, endpoints string, args ...string) (stdout, stde
 	return out.String(), errOut.String()
 }
 
+// ctlAnswered is ctl for a command that is retried until its deadline. The
+// deadline can end in the middle of an attempt, and more often on a busy machine.
+// panchctl then reports a timeout and not the answer of the attempts before. That
+// is right, but not what these tests are about, so the command runs again.
+func ctlAnswered(t *testing.T, want int, endpoints string, args ...string) (stdout, stderr string) {
+	t.Helper()
+	for try := 1; ; try++ {
+		var out, errOut bytes.Buffer
+		code := run(append(args, "--endpoints", endpoints), &out, &errOut)
+		if first, _, _ := strings.Cut(errOut.String(), "\n"); strings.HasSuffix(first, "timed out") && try < 20 {
+			continue
+		}
+		if code != want {
+			t.Fatalf("%v: exit %d, want %d\n%s%s", args, code, want, out.String(), errOut.String())
+		}
+		return out.String(), errOut.String()
+	}
+}
+
 func TestDataCommands(t *testing.T) {
 	s := startStub(t, 1)
 	for _, x := range []struct {
@@ -146,7 +165,7 @@ func TestDataCommands(t *testing.T) {
 	ctl(t, exitUncertain, s.addr, "put", "k", "v", "--timeout", "300ms")
 	s.ClearScript()
 	s.Script(fake.Rule{Action: fake.Overloaded, Count: -1})
-	ctl(t, exitFailure, s.addr, "put", "k", "v", "--timeout", "300ms")
+	ctlAnswered(t, exitFailure, s.addr, "put", "k", "v", "--timeout", "300ms")
 	down := testnet.Reserve(t)
 	ctl(t, exitUnavailable, down, "put", "k", "v", "--timeout", "300ms")
 	ctl(t, exitUnavailable, down, "get", "k", "--timeout", "300ms")
@@ -233,4 +252,59 @@ func TestClusterAndFaultCommands(t *testing.T) {
 		t.Errorf("cleared %d and %d times; %s", one.cleared, two.cleared, errOut)
 	}
 	ctl(t, exitUnavailable, down+","+one.addr, "fault", "isolate", "2")
+}
+
+// Errors are one short sentence. The text of gRPC appears only with --verbose,
+// and neither the exit codes nor the names in the JSON output depend on it.
+func TestErrorsAreShort(t *testing.T) {
+	s := startStub(t, 1)
+	down := testnet.Reserve(t)
+	silent := testnet.Listen(t, "127.0.0.1:0")
+	defer silent.Close()
+	for _, x := range []struct {
+		name     string
+		code     int
+		rule     fake.Rule
+		endpoint string
+		args     string
+		want     string
+	}{
+		{"isolated", exitUnavailable, fake.Rule{Action: fake.NotLeader}, s.addr, "get k", "node 1 is not the leader and knows of no leader"},
+		{"leader elsewhere", exitUnavailable, fake.Rule{Action: fake.NotLeader, LeaderHint: 3}, s.addr, "get k", "node 1 is not the leader, but node 3 is"},
+		{"overloaded", exitFailure, fake.Rule{Action: fake.Overloaded}, s.addr, "put k v", "node 1 has too many waiting requests"},
+		{"lost reply", exitUncertain, fake.Rule{Method: fake.Put, Action: fake.LoseReply}, s.addr, "put k v", "the write may or may not have been applied: connection failed"},
+		{"lost leader", exitUncertain, fake.Rule{Method: fake.Put, Action: fake.OutcomeUnknown}, s.addr, "put k v", "the write may or may not have been applied: node 1 stopped being the leader before the write was confirmed"},
+		{"down", exitUnavailable, fake.Rule{}, down, "get k", "no leader answered: connection refused"},
+		{"silent", exitUnavailable, fake.Rule{}, silent.Addr().String(), "get k", "no leader answered: timed out"},
+		{"faults", exitUnavailable, fake.Rule{}, s.addr + "," + down, "fault clear", "faults are cleared on 1 of 2 nodes: " + down + ": connection refused"},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			x.rule.Count = -1
+			s.Script(x.rule)
+			defer s.ClearScript()
+			args := append(strings.Fields(x.args), "--timeout", "300ms")
+			call := ctlAnswered
+			if x.name == "silent" {
+				call = ctl // here the timeout is the answer
+			}
+			if _, got := call(t, x.code, x.endpoint, args...); got != "panchctl: "+x.want+"\n" {
+				t.Errorf("got %q, want %q", got, x.want)
+			}
+			_, got := call(t, x.code, x.endpoint, append(args, "--verbose")...)
+			short, details, _ := strings.Cut(got, "\n")
+			if short != "panchctl: "+x.want || !strings.Contains(details, "rpc error: code = ") {
+				t.Errorf("--verbose gave %q", got)
+			}
+		})
+	}
+	for _, output := range []string{"text", "json"} {
+		out, _ := ctl(t, exitOK, s.addr+","+down, "status", "--output", output)
+		if !strings.Contains(out, "connection refused") || strings.Contains(out, "transport:") {
+			t.Errorf("status:\n%s", out)
+		}
+		out, _ = ctl(t, exitOK, s.addr+","+down, "status", "--output", output, "--verbose")
+		if !strings.Contains(out, "transport: Error while dialing") {
+			t.Errorf("status --verbose:\n%s", out)
+		}
+	}
 }
