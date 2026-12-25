@@ -1,3 +1,5 @@
+import contextlib
+import io
 import platform
 import sys
 import tempfile
@@ -6,7 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import topology
-from cluster import Cluster, wait_for
+from cluster import Cluster, main, wait_for
 
 
 class TestCluster(unittest.TestCase):
@@ -17,6 +19,17 @@ class TestCluster(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "cancelled"):
                     c.reset()
                 down.assert_not_called()
+
+    def test_cancelled_reset_prints_one_line(self):
+        for answer in ("n", "", "reset", EOFError(), KeyboardInterrupt()):
+            for mode in ("native", "compose"):
+                out = io.StringIO()
+                with patch("builtins.input", side_effect=[answer]), patch.object(Cluster, "down") as down, \
+                        patch("shutil.rmtree") as rmtree, patch("subprocess.run") as run, contextlib.redirect_stdout(out):
+                    self.assertEqual(main(["reset", "--mode", mode]), 0)  # else make adds an error line
+                for call in (down, rmtree, run):
+                    call.assert_not_called()
+                self.assertEqual(out.getvalue().splitlines()[-1], "cancelled, nothing was deleted")
 
     def test_process_lifetime(self):
         with tempfile.TemporaryDirectory() as d:

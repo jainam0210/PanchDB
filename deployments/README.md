@@ -19,7 +19,19 @@ For node i the client is at 127.0.0.1:800i and /metrics at 127.0.0.1:900i. Nativ
 - [Grafana cluster dashboard](http://127.0.0.1:3000/d/panchdb/panchdb-cluster)
 - [Prometheus targets](http://127.0.0.1:9090/targets)
 
-Native data, configs, logs and PID files live under .data/native-3 or .data/native-5. Native startup initializes a new set once. Docker uses a scratch image, a numeric non-root user and project-scoped named data volumes. Monitoring history is disposable. Compose uses --init-if-empty for first boot. **Losing a volume and starting the old ID again is unsafe.** A wiped member may forget its vote. Never restart a partially wiped cluster. For a clean demo reset the whole cluster together. A reset lists every named node volume or the native directory and requires the exact answer RESET. Stopping a cluster does not reset it.
+Native data, configs, logs and PID files live under .data/native-3 or .data/native-5. Native startup initializes a new set once. Docker uses a scratch image, a numeric non-root user and project-scoped named data volumes. Monitoring history is disposable. Compose uses --init-if-empty for first boot. **Losing a volume and starting the old ID again is unsafe.** A wiped member may forget its vote. Never restart a partially wiped cluster. For a clean demo reset the whole cluster together. A reset lists every named node volume or the native directory and requires the exact answer RESET. Any other answer deletes nothing, prints `cancelled, nothing was deleted` and ends with exit code 0. Stopping a cluster does not reset it.
+
+The image is `panchdb:dev`. `make image` builds it only if a file that goes into it changed since, which a label of the image records. The output of the build appears only if it fails.
+
+`panchctl` prints one short sentence for an error. Add `--verbose` for the full text with the details of gRPC.
+
+## Dashboard
+
+The top row shows the current leader, how many nodes answer, the term and the commit index. Below it, one row for each node shows its role over time, or that it is down. A green line in every graph marks the moment when a node became leader. Each node has the same colour in all graphs.
+
+Client operations are averaged over 3 seconds. An election takes about a second, so this shows a failover as a dip, and the average over 15 seconds hid it. Scrapes are 1 second apart, so 3 seconds still leave two samples if one is late. In a range of more than about an hour, Grafana takes fewer points than one in 3 seconds, and a dip can fall between them. RegisterSession has its own graph, because each run of `panchctl` that writes registers a session.
+
+A redirected attempt is one that reached a node that is not the leader. The client goes on to the next node, and nothing has failed.
 
 ## Metrics
 
@@ -27,9 +39,9 @@ Native data, configs, logs and PID files live under .data/native-3 or .data/nati
 
 The names and their meaning are in `internal/metrics`. Four of them are easy to misread:
 
-- `panchdb_requests_total` counts attempts, not logical calls: each retry is one. The result is `ok`, `failed` (this attempt had no effect) or `uncertain` (the write may or may not take effect). A read is never uncertain.
+- `panchdb_requests_total` counts attempts, not logical calls: each retry is one. The result is `ok`, `redirected` (the node is not the leader, and the client goes on to another; nothing failed), `failed` (this attempt had no effect) or `uncertain` (the write may or may not take effect). A read is never uncertain.
 - `panchdb_fsync_duration_seconds` covers files only. Directory syncs, which follow the creation, renaming and removal of files, are left out.
 - `panchdb_leader_changes_total` does not count the first leader after a start. The same node elected again counts.
-- `panchdb_peer_lag` exists on the leader only.
+- `panchdb_peer_lag` exists on the leader only, and only for a peer that has confirmed a position in the log since that leader was elected. Until then the lag is unknown and there is no sample: for a node that is down during an election until it returns, and for one that needs a snapshot until it has installed it.
 
 `panchdb_role{role="leader"}` is each node's own view. An isolated leader reports 1 until it steps down, so for a short time two nodes can.

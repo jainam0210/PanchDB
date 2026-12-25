@@ -2,32 +2,265 @@
   "uid": "panchdb",
   "title": "PanchDB cluster",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "2s",
+  "graphTooltip": 1,
   "time": {
     "from": "now-5m",
     "to": "now"
   },
+  "annotations": {
+    "list": [
+      {
+        "name": "New leader",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "panch-prom"
+        },
+        "enable": true,
+        "iconColor": "#0aac23",
+        "expr": "increase(panchdb_elections_won_total[2s]) > 0",
+        "step": "1s",
+        "titleFormat": "node {{node}} became leader",
+        "textFormat": "",
+        "tagKeys": "",
+        "useValueForTime": false
+      }
+    ]
+  },
   "panels": [
     {
       "id": 1,
-      "type": "timeseries",
-      "title": "Raft roles \u00b7 1 is active",
+      "type": "stat",
+      "title": "Current leader",
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 12,
-        "h": 8
+        "w": 6,
+        "h": 4
       },
       "datasource": {
         "type": "prometheus",
         "uid": "panch-prom"
       },
+      "description": "The node that says it leads in the highest term. An isolated old leader can say so too for a moment, but in a lower term.",
       "targets": [
         {
           "refId": "A",
-          "expr": "panchdb_role",
-          "legendFormat": "{{node}} {{role}}",
+          "expr": "topk(1, panchdb_term and on (node) (panchdb_role{role=\"leader\"} == 1))",
+          "legendFormat": "node {{node}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          },
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "no leader",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "textMode": "name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Nodes up",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "description": "Nodes that answer Prometheus, out of all configured ones.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "count_values(\"up\", sum(up{job=\"panchdb\"})) * on () group_left (total) count_values(\"total\", count(up{job=\"panchdb\"}))",
+          "legendFormat": "{{up}}/{{total}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          },
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "textMode": "name",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Term",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "description": "The number of the latest election. It grows with each new leader.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(panchdb_term)",
+          "legendFormat": "term",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          },
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "noValue": "no data",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Commit index",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "description": "The position in the log up to which writes are confirmed.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(panchdb_commit_index)",
+          "legendFormat": "commit index",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          },
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "locale",
+          "noValue": "no data",
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "#338ced"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "textMode": "value",
+        "colorMode": "none",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 5,
+      "type": "state-timeline",
+      "title": "Role of each node",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 24,
+        "h": 6
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "description": "Each node's own view. A node that does not answer Prometheus is down.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (node) (1 * panchdb_role{role=\"follower\"} or 2 * panchdb_role{role=\"pre_candidate\"} or 3 * panchdb_role{role=\"candidate\"} or 4 * panchdb_role{role=\"leader\"}) or sum by (node) (0 * up{job=\"panchdb\"})",
+          "legendFormat": "node {{node}}",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -36,19 +269,325 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
-          "min": 0
+          "custom": {
+            "lineWidth": 0,
+            "fillOpacity": 90,
+            "spanNulls": false
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "index": 0,
+                  "text": "down",
+                  "color": "#dc3c3d"
+                },
+                "1": {
+                  "index": 1,
+                  "text": "follower",
+                  "color": "#5c6470"
+                },
+                "2": {
+                  "index": 2,
+                  "text": "pre-candidate",
+                  "color": "#f18a59"
+                },
+                "3": {
+                  "index": 3,
+                  "text": "candidate",
+                  "color": "#fbb315"
+                },
+                "4": {
+                  "index": 4,
+                  "text": "leader",
+                  "color": "#0aac23"
+                }
+              }
+            }
+          ]
         },
         "overrides": []
+      },
+      "options": {
+        "mergeValues": true,
+        "showValue": "auto",
+        "alignValue": "center",
+        "rowHeight": 0.8,
+        "legend": {
+          "showLegend": true,
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "single"
+        }
       }
     },
     {
-      "id": 2,
+      "id": 6,
       "type": "timeseries",
-      "title": "Leader and availability",
+      "title": "Client operations · attempts/s",
       "gridPos": {
-        "x": 12,
-        "y": 0,
+        "x": 0,
+        "y": 10,
+        "w": 16,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "description": "The rate is the average of the last 3 seconds, so that the pause while a new leader is elected shows as a dip. A longer window would hide it. Redirected means that the client asked a node that is not the leader and went on to another. Nothing failed.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation, result) (rate(panchdb_requests_total{operation!=\"RegisterSession\"}[3s])) and sum by (operation, result) (max_over_time(panchdb_requests_total{operation!=\"RegisterSession\"}[5m])) > 0",
+          "legendFormat": "{{operation}} {{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Put ok/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^Get ok/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/redirected$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    4,
+                    4
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/failed$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#dc3c3d"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/uncertain$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fbb315"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "RegisterSession · attempts/s",
+      "gridPos": {
+        "x": 16,
+        "y": 10,
+        "w": 8,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "description": "A client registers a session before its first write. panchctl does so in every run. Redirected attempts are normal.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation, result) (rate(panchdb_requests_total{operation=\"RegisterSession\"}[3s])) and sum by (operation, result) (max_over_time(panchdb_requests_total{operation=\"RegisterSession\"}[5m])) > 0",
+          "legendFormat": "{{result}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^ok$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/redirected$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#9c9c9c"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    4,
+                    4
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/failed$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#dc3c3d"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/uncertain$/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#fbb315"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Latency of successful attempts",
+      "gridPos": {
+        "x": 0,
+        "y": 18,
         "w": 12,
         "h": 8
       },
@@ -56,11 +595,12 @@
         "type": "prometheus",
         "uid": "panch-prom"
       },
+      "description": "Measured at the server, over the last 30 seconds. Only the leader has any, except for stale reads. p95 means that 95% of the attempts took at most this long. p50 is dotted, p95 solid, p99 dashed.",
       "targets": [
         {
           "refId": "A",
-          "expr": "panchdb_role{role=\"leader\"} == 1",
-          "legendFormat": "leader {{node}}",
+          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(panchdb_request_duration_seconds_bucket{result=\"ok\"}[30s])))",
+          "legendFormat": "node {{node}} p50",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -68,8 +608,179 @@
         },
         {
           "refId": "B",
-          "expr": "up{job=\"panchdb\"}",
-          "legendFormat": "up {{node}}",
+          "expr": "histogram_quantile(0.95, sum by (node, le) (rate(panchdb_request_duration_seconds_bucket{result=\"ok\"}[30s])))",
+          "legendFormat": "node {{node}} p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(panchdb_request_duration_seconds_bucket{result=\"ok\"}[30s])))",
+          "legendFormat": "node {{node}} p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/p50$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    2,
+                    4
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/p99$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Lag behind the leader · entries, no line while unknown",
+      "gridPos": {
+        "x": 12,
+        "y": 18,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "description": "A new leader does not know how far a node is until that node has confirmed a position. Until then there is no line.",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "panchdb_peer_lag",
+          "legendFormat": "node {{peer}} (seen by leader {{node}})",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -79,18 +790,110 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
-      "id": 3,
+      "id": 10,
       "type": "timeseries",
       "title": "Term",
       "gridPos": {
         "x": 0,
-        "y": 8,
+        "y": 26,
         "w": 12,
         "h": 8
       },
@@ -102,7 +905,7 @@
         {
           "refId": "A",
           "expr": "panchdb_term",
-          "legendFormat": "{{node}}",
+          "legendFormat": "node {{node}}",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -112,18 +915,110 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
+          "decimals": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
-      "id": 4,
+      "id": 11,
       "type": "timeseries",
-      "title": "Replication and application progress",
+      "title": "Log positions",
       "gridPos": {
         "x": 12,
-        "y": 8,
+        "y": 26,
         "w": 12,
         "h": 8
       },
@@ -131,11 +1026,12 @@
         "type": "prometheus",
         "uid": "panch-prom"
       },
+      "description": "Last entry dotted, committed solid, applied dashed.",
       "targets": [
         {
           "refId": "A",
           "expr": "panchdb_last_log_index",
-          "legendFormat": "{{node}} last_log",
+          "legendFormat": "node {{node}} last",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -144,7 +1040,7 @@
         {
           "refId": "B",
           "expr": "panchdb_commit_index",
-          "legendFormat": "{{node}} commit",
+          "legendFormat": "node {{node}} committed",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -153,7 +1049,7 @@
         {
           "refId": "C",
           "expr": "panchdb_applied_index",
-          "legendFormat": "{{node}} applied",
+          "legendFormat": "node {{node}} applied",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -163,135 +1059,145 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 5,
-      "type": "timeseries",
-      "title": "Lag behind leader \u00b7 entries",
-      "gridPos": {
-        "x": 0,
-        "y": 16,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "panch-prom"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "panchdb_peer_lag",
-          "legendFormat": "{{node}} \u2192 {{peer}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "panch-prom"
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
           }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/last$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    2,
+                    4
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/applied$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
         }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0
-        },
-        "overrides": []
       }
     },
     {
-      "id": 6,
-      "type": "timeseries",
-      "title": "Client throughput",
-      "gridPos": {
-        "x": 12,
-        "y": 16,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "panch-prom"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum by (operation,result) (rate(panchdb_requests_total[15s]))",
-          "legendFormat": "{{operation}} {{result}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "panch-prom"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "min": 0
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 7,
-      "type": "timeseries",
-      "title": "Server request latency",
-      "gridPos": {
-        "x": 0,
-        "y": 24,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "panch-prom"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (node, le) (rate(panchdb_request_duration_seconds_bucket[30s])))",
-          "legendFormat": "{{node}} p50",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "panch-prom"
-          }
-        },
-        {
-          "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (node, le) (rate(panchdb_request_duration_seconds_bucket[30s])))",
-          "legendFormat": "{{node}} p95",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "panch-prom"
-          }
-        },
-        {
-          "refId": "C",
-          "expr": "histogram_quantile(0.99, sum by (node, le) (rate(panchdb_request_duration_seconds_bucket[30s])))",
-          "legendFormat": "{{node}} p99",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "panch-prom"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "min": 0
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 8,
+      "id": 12,
       "type": "timeseries",
       "title": "Elections and leader changes in the last minute",
       "gridPos": {
-        "x": 12,
-        "y": 24,
+        "x": 0,
+        "y": 34,
         "w": 12,
         "h": 8
       },
@@ -299,11 +1205,12 @@
         "type": "prometheus",
         "uid": "panch-prom"
       },
+      "description": "Started dotted, won solid, saw a new leader dashed.",
       "targets": [
         {
           "refId": "A",
           "expr": "increase(panchdb_elections_started_total[1m])",
-          "legendFormat": "{{node}} started",
+          "legendFormat": "node {{node}} started",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -312,7 +1219,7 @@
         {
           "refId": "B",
           "expr": "increase(panchdb_elections_won_total[1m])",
-          "legendFormat": "{{node}} won",
+          "legendFormat": "node {{node}} won",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -321,7 +1228,7 @@
         {
           "refId": "C",
           "expr": "increase(panchdb_leader_changes_total[1m])",
-          "legendFormat": "{{node}} saw a new leader",
+          "legendFormat": "node {{node}} saw a new leader",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -331,18 +1238,146 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/started$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    2,
+                    4
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/saw a new leader$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
-      "id": 9,
+      "id": 13,
       "type": "timeseries",
       "title": "Fsync latency",
       "gridPos": {
-        "x": 0,
-        "y": 32,
+        "x": 12,
+        "y": 34,
         "w": 12,
         "h": 8
       },
@@ -350,11 +1385,12 @@
         "type": "prometheus",
         "uid": "panch-prom"
       },
+      "description": "Over the last 30 seconds. p50 is dotted, p95 solid, p99 dashed.",
       "targets": [
         {
           "refId": "A",
           "expr": "histogram_quantile(0.5, sum by (node, le) (rate(panchdb_fsync_duration_seconds_bucket[30s])))",
-          "legendFormat": "{{node}} p50",
+          "legendFormat": "node {{node}} p50",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -363,7 +1399,7 @@
         {
           "refId": "B",
           "expr": "histogram_quantile(0.95, sum by (node, le) (rate(panchdb_fsync_duration_seconds_bucket[30s])))",
-          "legendFormat": "{{node}} p95",
+          "legendFormat": "node {{node}} p95",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -372,7 +1408,7 @@
         {
           "refId": "C",
           "expr": "histogram_quantile(0.99, sum by (node, le) (rate(panchdb_fsync_duration_seconds_bucket[30s])))",
-          "legendFormat": "{{node}} p99",
+          "legendFormat": "node {{node}} p99",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -382,18 +1418,146 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "min": 0
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/p50$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    2,
+                    4
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/p99$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
-      "id": 10,
+      "id": 14,
       "type": "timeseries",
-      "title": "WAL and snapshot size",
+      "title": "Log and snapshot size",
       "gridPos": {
-        "x": 12,
-        "y": 32,
+        "x": 0,
+        "y": 42,
         "w": 12,
         "h": 8
       },
@@ -401,11 +1565,12 @@
         "type": "prometheus",
         "uid": "panch-prom"
       },
+      "description": "Log solid, snapshot dashed.",
       "targets": [
         {
           "refId": "A",
           "expr": "panchdb_log_bytes",
-          "legendFormat": "{{node}} WAL",
+          "legendFormat": "node {{node}} log",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -414,7 +1579,7 @@
         {
           "refId": "B",
           "expr": "panchdb_snapshot_bytes",
-          "legendFormat": "{{node}} snapshot",
+          "legendFormat": "node {{node}} snapshot",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -424,19 +1589,255 @@
       "fieldConfig": {
         "defaults": {
           "unit": "bytes",
-          "min": 0
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/snapshot$/"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    6
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
-      "id": 11,
+      "id": 15,
       "type": "timeseries",
-      "title": "CPU \u00b7 cores",
+      "title": "Entries per disk write · mean",
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "panch-prom"
+      },
+      "description": "Writes that arrive together share one sync (group commit).",
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(panchdb_frame_entries_sum[15s]) / rate(panchdb_frame_entries_count[15s])",
+          "legendFormat": "node {{node}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "CPU · cores",
       "gridPos": {
         "x": 0,
-        "y": 40,
-        "w": 12,
+        "y": 50,
+        "w": 8,
         "h": 8
       },
       "datasource": {
@@ -447,7 +1848,7 @@
         {
           "refId": "A",
           "expr": "rate(process_cpu_seconds_total{job=\"panchdb\"}[15s])",
-          "legendFormat": "{{node}}",
+          "legendFormat": "node {{node}}",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -457,19 +1858,111 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
-      "id": 12,
+      "id": 17,
       "type": "timeseries",
       "title": "Resident memory",
       "gridPos": {
-        "x": 12,
-        "y": 40,
-        "w": 12,
+        "x": 8,
+        "y": 50,
+        "w": 8,
         "h": 8
       },
       "datasource": {
@@ -480,7 +1973,7 @@
         {
           "refId": "A",
           "expr": "process_resident_memory_bytes{job=\"panchdb\"}",
-          "legendFormat": "{{node}}",
+          "legendFormat": "node {{node}}",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -490,19 +1983,111 @@
       "fieldConfig": {
         "defaults": {
           "unit": "bytes",
-          "min": 0
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
+          }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     },
     {
-      "id": 13,
+      "id": 18,
       "type": "timeseries",
       "title": "Goroutines",
       "gridPos": {
-        "x": 0,
-        "y": 48,
-        "w": 12,
+        "x": 16,
+        "y": 50,
+        "w": 8,
         "h": 8
       },
       "datasource": {
@@ -513,7 +2098,7 @@
         {
           "refId": "A",
           "expr": "go_goroutines{job=\"panchdb\"}",
-          "legendFormat": "{{node}}",
+          "legendFormat": "node {{node}}",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"
@@ -523,42 +2108,101 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
-          "min": 0
-        },
-        "overrides": []
-      }
-    },
-    {
-      "id": 14,
-      "type": "timeseries",
-      "title": "Mean group commit size \u00b7 entries",
-      "gridPos": {
-        "x": 12,
-        "y": 48,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "panch-prom"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "rate(panchdb_frame_entries_sum[15s]) / rate(panchdb_frame_entries_count[15s])",
-          "legendFormat": "{{node}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "panch-prom"
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 0,
+            "showPoints": "never",
+            "spanNulls": false
           }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "min": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 1\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#338ced"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 2\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e76624"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 3\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#00a888"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 4\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#d28e05"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "/^node 5\\b/"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#e24d8b"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     }
   ]

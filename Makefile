@@ -126,10 +126,9 @@ check: $(TOOLS_STAMP) ## format, lint, tests, race, short simulation; must pass 
 
 DEMOS := demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8
 .PHONY: $(DEMOS) bench-etcd bench-smoke plots ops-test
-$(DEMOS): build $(if $(filter compose,$(MODE)),image)
-	go build -o bin/probe ./scripts/demo/probe
-	go test -c -o bin/history ./scripts/demo
-	python3 scripts/demo/$(patsubst demo-%,%,$@).py --mode $(MODE) --nodes $(NODES)
+$(DEMOS):
+	@python3 scripts/build.py demo $(IMAGE_IF_USED)
+	@python3 scripts/demo/$(patsubst demo-%,%,$@).py --mode $(MODE) --nodes $(NODES)
 
 EXPERIMENT ?= matrix
 bench: build $(if $(filter all etcd,$(EXPERIMENT)),bench-etcd) ## run a native SPEC 15 suite, set EXPERIMENT=all for all suites
@@ -156,12 +155,14 @@ clean: ## remove build and coverage output; never touches node data
 
 MODE ?= native
 NODES ?= 3
+IMAGE_IF_USED = $(if $(filter compose,$(MODE)),image)
 .PHONY: image up down reset monitoring
-image: ## build the local non-root server image
-	docker build -t panchdb:step-3 .
+image: ## build the local non-root server image, unless it is up to date
+	@python3 scripts/build.py image
 
-up monitoring: build $(if $(filter compose,$(MODE)),image) ## start the local cluster (MODE=native or compose, NODES=3 or 5)
-	python3 scripts/cluster.py up --mode $(MODE) --nodes $(NODES) $(if $(filter monitoring,$@),--monitoring)
+up monitoring: ## start the local cluster (MODE=native or compose, NODES=3 or 5)
+	@python3 scripts/build.py binaries $(IMAGE_IF_USED)
+	@python3 scripts/cluster.py up --mode $(MODE) --nodes $(NODES) $(if $(filter monitoring,$@),--monitoring)
 
 down reset: ## stop the cluster, reset also prompts before deleting data
-	python3 scripts/cluster.py $@ --mode $(MODE) --nodes $(NODES)
+	@python3 scripts/cluster.py $@ --mode $(MODE) --nodes $(NODES)

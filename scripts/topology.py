@@ -3,6 +3,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MON = ROOT / "deployments/monitoring"
+# The label that scripts/build.py sets says which sources it was built from.
+IMAGE = "panchdb:dev"
 
 
 def config(n, i, data, docker=False, sync="always", threshold=10000,
@@ -50,7 +52,7 @@ services:
         (configs / f"node{i}.yaml").write_text(config(n, i, "/data/db", True))
         volumes.append(f"  data{i}: {{}}")
         compose += f"""  node{i}:
-    image: panchdb:step-3
+    image: {IMAGE}
     build: .
     user: "65532:65532"
     command: ["--config", "/node.yaml", "--init-if-empty"]

@@ -29,8 +29,22 @@ def wait_for(description, check, timeout=30):
             last = e
         remaining = end - time.monotonic()
         if remaining <= 0:
-            raise TimeoutError(f"waiting for {description}, last error {last}")
+            raise TimeoutError(f"gave up after {timeout} s of waiting for {description}"
+                               + (f", last error: {last}" if last else ""))
         time.sleep(min(.1, remaining))
+
+
+def quiet(args, timeout):
+    """Run a command, and show its output only if it fails."""
+    name = " ".join(map(str, args))
+    try:
+        return subprocess.run(args, cwd=ROOT, check=True, timeout=timeout, text=True, errors="replace",
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        out = e.stdout or ""
+        print(out if isinstance(out, str) else out.decode(errors="replace"), flush=True)
+        why = f"exit code {e.returncode}" if isinstance(e, subprocess.CalledProcessError) else f"no end after {timeout} s"
+        raise RuntimeError(f"{name}: {why}") from None
 
 
 def fetch(url):
@@ -55,6 +69,10 @@ def identity(pid):
         return None
 
 
+class Cancelled(RuntimeError):
+    """The user did not confirm."""
+
+
 class Cluster:
     def __init__(self, n=3, mode="native", directory=None, **settings):
         self.ids = list(range(1, n+1))
@@ -66,7 +84,7 @@ class Cluster:
         self.compose_cmd = ["docker", "compose", "-p", f"panchdb{n}", "-f", ROOT/file]
 
     def compose(self, *args):
-        subprocess.run([*self.compose_cmd, *args], cwd=ROOT, check=True, timeout=180)
+        quiet([*self.compose_cmd, *args], 180)
 
     def ctl(self, *args, ids=None, timeout=5, codes=(0,)):
         endpoints = ",".join(map(endpoint, ids or self.ids))
@@ -76,7 +94,7 @@ class Cluster:
                                capture_output=True, text=True, timeout=timeout+2)
         except subprocess.TimeoutExpired:
             raise TimeoutError(f"{args[0]} exceeded its deadline") from None
-        require(p.returncode in codes, f"{args[0]} exited {p.returncode}")
+        require(p.returncode in codes, f"panchctl {args[0]} ended with exit code {p.returncode}. {p.stderr.strip()}")
         return p
 
     def status(self, ids=None):
@@ -170,7 +188,7 @@ class Cluster:
         if self.mode == "native":
             require(all(self.running(f"node{i}") for i in self.ids),
                     f"native node exited, see logs in {self.dir}")
-        print(f"Leader is node {leader}", flush=True)
+        return leader
 
     def monitor(self):
         path = self.dir / "prometheus.yaml"
@@ -206,28 +224,42 @@ class Cluster:
                     "refusing symlinked data directory")
             targets = [str(self.dir)]
         print("Will permanently delete", *targets, sep="\n")
-        require(input("Type RESET to delete the whole cluster: ") == "RESET", "cancelled")
+        try:
+            answer = input("Type RESET to delete the whole cluster: ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            answer = ""
+        if answer != "RESET":
+            raise Cancelled("cancelled, nothing was deleted")
         self.down()
         if self.mode == "compose":
-            subprocess.run(["docker", "volume", "rm", *targets], check=True, timeout=30)
+            quiet(["docker", "volume", "rm", *targets], 30)
         elif self.dir.exists():
             shutil.rmtree(self.dir)
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["up", "down", "reset", "status"])
     parser.add_argument("--mode", choices=["compose", "native"], default="native")
     parser.add_argument("--nodes", choices=[3, 5], type=int, default=3)
     parser.add_argument("--monitoring", action="store_true")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     cluster = Cluster(args.nodes, args.mode)
     if args.action == "up":
-        cluster.up(args.monitoring)
+        print(f"Leader is node {cluster.up(args.monitoring)}", flush=True)
     elif args.action == "status":
         print(json.dumps(cluster.status(), indent=2))
         cluster.leader()
     elif args.action == "reset":
-        cluster.reset()
+        try:
+            cluster.reset()
+        except Cancelled as e:
+            print(e)
     else:
         cluster.down()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

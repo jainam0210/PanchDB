@@ -29,6 +29,26 @@ jobs:
       - run: make tools
       - run: make check
 
+  # The Python scripts of the demos, the cluster and the benchmarks, and the etcd
+  # adapter, which is a module of its own. The scripts need only the standard
+  # library.
+  ops-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            benchmarks/etcd/go.sum
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14.4"
+      - run: make ops-test
+
   # Real processes: restarts, partitions, linearizability, memory budget. The
   # soak is too long for here; see make soak.
   e2e:

@@ -2,7 +2,7 @@
 name: panchdb3
 services:
   node1:
-    image: panchdb:step-3
+    image: panchdb:dev
     build: .
     user: "65532:65532"
     command: ["--config", "/node.yaml", "--init-if-empty"]
@@ -18,7 +18,7 @@ services:
       timeout: 2s
       retries: 15
   node2:
-    image: panchdb:step-3
+    image: panchdb:dev
     build: .
     user: "65532:65532"
     command: ["--config", "/node.yaml", "--init-if-empty"]
@@ -34,7 +34,7 @@ services:
       timeout: 2s
       retries: 15
   node3:
-    image: panchdb:step-3
+    image: panchdb:dev
     build: .
     user: "65532:65532"
     command: ["--config", "/node.yaml", "--init-if-empty"]
