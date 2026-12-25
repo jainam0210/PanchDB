@@ -11,10 +11,11 @@ import (
 	"testing"
 
 	"github.com/jainam0210/PanchDB/internal/vfs"
+	"github.com/jainam0210/PanchDB/internal/wal"
 )
 
 // disk is the shared crash filesystem with a record of the calls made on it. It
-// starts with the directories that these tests use.
+// starts with the directories that these tests use, and an empty log in wal.
 type disk struct {
 	vfs.CrashFS
 	calls []string
@@ -36,6 +37,9 @@ func newDisk() *disk {
 		if err := errors.Join(d.MkdirAll(dir), d.SyncDir(".")); err != nil {
 			panic(err)
 		}
+	}
+	if err := wal.CreateLog(d, "wal", wal.SyncAlways); err != nil {
+		panic(err)
 	}
 	d.calls = nil
 	return d
@@ -172,7 +176,7 @@ func must(t *testing.T, err error) {
 // no fault, so what work did must then be durable.
 func crashEach(t *testing.T, prepare func(*disk) func() error, check func(d *disk, done bool)) {
 	t.Helper()
-	faults := []vfs.Fault{vfs.FaultCrashBefore, vfs.FaultCrashDuring, vfs.FaultCrashAfter, vfs.FaultError}
+	faults := []vfs.Fault{vfs.FaultCrashBefore, vfs.FaultCrashDuring, vfs.FaultCrashAfter, vfs.FaultError, vfs.FaultErrorKept}
 	for _, fault := range faults {
 		for n := 1; ; n++ {
 			d := newDisk()

@@ -5,12 +5,14 @@ import (
 	"errors"
 	"io"
 	"path"
+	"reflect"
 	"slices"
 	"testing"
 
 	"github.com/jainam0210/PanchDB/internal/kv"
 	"github.com/jainam0210/PanchDB/internal/raft"
 	"github.com/jainam0210/PanchDB/internal/snapshot"
+	"github.com/jainam0210/PanchDB/internal/vfs"
 	"github.com/jainam0210/PanchDB/internal/wal"
 )
 
@@ -170,7 +172,8 @@ func TestSnapshotVerification(t *testing.T) {
 		must(t, err)
 		name := "snap/" + names[1]
 		renamed := slices.Index(d.calls, "rename "+name)
-		if renamed < 0 || d.calls[renamed+1] != "dir snap" || d.calls[renamed+2] != "open "+name || !slices.Contains(d.calls, "read "+name) {
+		synced, read := slices.Index(d.calls, "sync snap/2.tmp"), slices.Index(d.calls, "read snap/2.tmp")
+		if synced < 0 || read < synced || renamed < read || d.calls[renamed+1] != "dir snap" {
 			t.Fatal(d.calls)
 		}
 		d.flip(t, name, offset)
@@ -288,39 +291,47 @@ func TestIdenticalSnapshotFiles(t *testing.T) {
 	}
 }
 
-// Corrupt the renamed file before Save gets a chance to verify it.
-type corruptOnRename struct {
+// corruptOnRead damages a new file after it was written and before it is read back.
+type corruptOnRead struct {
 	*disk
 	t *testing.T
 }
 
-func (d corruptOnRename) Rename(from, to string) error {
-	if err := d.disk.Rename(from, to); err != nil {
-		return err
+func (d corruptOnRead) Open(name string) (vfs.File, error) {
+	if path.Ext(name) == ".tmp" {
+		d.flip(d.t, name, 0)
 	}
-	d.flip(d.t, to, 0)
-	return nil
+	return d.disk.Open(name)
 }
 
+// The disk stores a new snapshot wrongly. The node must stop, but the damaged file
+// must not get in the way of the next start: the older snapshot and the log are
+// still complete, because nothing was pruned or compacted.
 func TestReadBackFailure(t *testing.T) {
-	d := newDisk()
-	old := wal.Position{Index: 1, Term: 1}
-	save(t, snapshots(t, d), old)
-	s, err := snapshot.Open(corruptOnRename{d, t}, snapshot.Options{Dir: "snap"})
+	d, want := usedNode(t)
+	st := mustOpen(t, d, InitNever)
+	old, _ := st.Snapshots.Latest()
+	must(t, st.Close())
+
+	fs := corruptOnRead{d, t}
+	// Without syncs, Open copies nothing, so only the file of Save is damaged.
+	s, err := snapshot.Open(fs, snapshot.Options{Dir: "data/snap", Sync: wal.SyncNever})
 	must(t, err)
-	_, err = s.Save(wal.Position{Index: 2, Term: 1}, bytes.NewBufferString("new"))
+	_, err = s.Save(wal.Position{Index: 6, Term: 1}, bytes.NewBufferString("new"))
 	if !errors.Is(err, snapshot.ErrCorrupt) {
 		t.Fatal(err)
 	}
-	if info, ok := s.Latest(); !ok || info.Position != old {
+	if info, ok := s.Latest(); !ok || info != old {
 		t.Fatal("unverified file published")
 	}
 	if err = s.Prune(); err == nil {
 		t.Fatal("prune after failure")
 	}
-	names, err := d.List("snap")
-	must(t, err)
-	if len(names) != 2 {
-		t.Fatal("lost previous verified snapshot")
+	for _, keep := range []bool{true, false} {
+		st = mustOpen(t, d.restart(keep), InitNever)
+		if !reflect.DeepEqual(st.Restored, want) {
+			t.Fatal(st.Restored)
+		}
+		must(t, st.Close())
 	}
 }

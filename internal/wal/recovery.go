@@ -21,7 +21,7 @@ func recoverLog(fs vfs.FS, o LogOptions) (Log, Recovery, error) {
 	if o.SegmentBytes == 0 {
 		o.SegmentBytes = 16 << 20
 	}
-	l := &logStore{disk: disk{fs, o.Sync}, opts: o, prev: o.Snapshot}
+	l := &logStore{disk: disk{fs, o.Sync}, opts: o}
 	var r Recovery
 	names, err := fs.List(o.Dir)
 	if err != nil {
@@ -38,6 +38,9 @@ func recoverLog(fs vfs.FS, o LogOptions) (Log, Recovery, error) {
 		default:
 			return nil, r, fmt.Errorf("%w: unexpected log file %s", ErrCorrupt, name)
 		}
+	}
+	if len(files) == 0 {
+		return nil, r, fmt.Errorf("%w: the log has no segment, but this node had one from its first start", ErrCorrupt)
 	}
 	var torn *tornTail
 	for i, name := range files {
@@ -60,16 +63,14 @@ func recoverLog(fs vfs.FS, o LogOptions) (Log, Recovery, error) {
 	term, err := l.Term(o.Snapshot.Index)
 	r.Discarded = err != nil || term != o.Snapshot.Term
 
-	// Finish validation before repairing anything. Sync surviving names and
-	// the tail in case a process crash left them only in the page cache.
-	if err = l.syncDir(o.Dir); err != nil {
-		return nil, r, err
-	}
-	for _, tmp := range temps {
-		if err = l.remove(tmp); err != nil {
+	// All checks are done. Only now may anything change.
+	for _, name := range append(temps, l.leftovers...) {
+		if err = l.remove(name); err != nil {
 			return nil, r, err
 		}
 	}
+	r.Leftovers = len(l.leftovers)
+	l.leftovers = nil
 	if torn != nil {
 		r.TornBytes = torn.size - torn.offset
 		r.TornFile = path.Join(o.QuarantineDir, fmt.Sprintf("%s-%d.torn", path.Base(torn.name), torn.offset))
@@ -78,27 +79,52 @@ func recoverLog(fs vfs.FS, o LogOptions) (Log, Recovery, error) {
 		}
 	}
 	if r.Discarded {
-		if err = l.Reset(o.Snapshot); err != nil {
-			return nil, r, err
-		}
-	} else if n := len(l.segments); n > 0 && o.Sync != SyncNever && (torn == nil || torn.offset == 0) {
-		f, err := fs.OpenAppend(l.segments[n-1].name)
-		if err != nil {
-			return nil, r, err
-		}
-		if err = errors.Join(f.Sync(), f.Close()); err != nil {
-			return nil, r, err
-		}
+		err = l.Reset(o.Snapshot)
+	} else if torn != nil && torn.offset > 0 || o.Sync != SyncNever {
+		err = l.renew(l.segments[len(l.segments)-1])
+	}
+	if err != nil {
+		return nil, r, err
 	}
 	r.Segments = len(l.segments)
 	r.Entries = len(l.entries)
 	return l, r, nil
 }
 
+// renew replaces the last segment by a new file with its accepted content. The
+// last sync of the old file, or of its name, may have failed in the process
+// before. Its content is then readable but not durable, and another sync would
+// report success without writing it. Earlier segments cannot be in this state:
+// nothing is written after a failed sync.
+func (l *logStore) renew(s *segment) error {
+	err := l.replace(s.name, func(dst vfs.File) error { return l.copy(dst, s.name, 0, s.size) })
+	if err != nil {
+		return fmt.Errorf("renew the last segment: %w", err)
+	}
+	return nil
+}
+
+func (l *logStore) copy(dst vfs.File, name string, from, to int64) error {
+	src, err := l.fs.Open(name)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(dst, io.NewSectionReader(src, from, to-from))
+	if err == nil && n != to-from {
+		err = io.ErrUnexpectedEOF
+	}
+	return errors.Join(err, src.Close())
+}
+
 func (l *logStore) scan(f vfs.File, name string, last bool) (*tornTail, error) {
 	size, err := f.Size()
 	if err != nil {
 		return nil, err
+	}
+	var named, first uint64
+	if _, err = fmt.Sscanf(path.Base(name), "%d-%d.seg", &named, &first); err != nil || named == 0 || first == 0 ||
+		path.Base(name) != segmentName(named, Position{Index: first - 1}) {
+		return nil, fmt.Errorf("%w: segment name", ErrCorrupt)
 	}
 	var hdr [segmentSize]byte
 	if size >= segmentSize {
@@ -107,26 +133,42 @@ func (l *logStore) scan(f vfs.File, name string, last bool) (*tornTail, error) {
 		}
 	}
 	seq, prev, err := decodeSegment(hdr[:])
-	if err != nil {
-		return invalidTail(f, name, 0, size, last)
+	if errors.Is(err, ErrVersion) {
+		return nil, err
 	}
-	if seq == 0 || prev.Index == ^uint64(0) || path.Base(name) != fmt.Sprintf("%020d-%020d.seg", seq, prev.Index+1) {
+	if err != nil {
+		// The first segment of a node was synced before the node was used.
+		return invalidTail(f, name, place{named, 0}, size, last && len(l.segments) > 0)
+	}
+	if seq != named || prev.Index != first-1 {
 		return nil, fmt.Errorf("%w: segment name or sequence", ErrCorrupt)
 	}
-	if n := len(l.segments); n == 0 {
+	n := len(l.segments)
+	if n > 0 && (l.segments[n-1].seq+1 != seq || l.Bounds().Last != prev || len(l.segments[n-1].frames) == 0) {
+		// The log may start here if the snapshot covers everything before. Then
+		// the earlier segments are what a reset or a compaction had still to
+		// remove, or had removed without making it durable.
+		if prev.Index > l.opts.Snapshot.Index {
+			return nil, fmt.Errorf("%w: discontinuous segment", ErrCorrupt)
+		}
+		for _, s := range l.segments {
+			l.leftovers = append(l.leftovers, s.name)
+		}
+		l.segments, l.entries, n = nil, nil, 0
+	}
+	if n == 0 {
 		if prev.Index == 0 && prev.Term != 0 {
 			return nil, ErrCorrupt
 		}
 		l.prev = prev
-	} else if l.segments[n-1].seq+1 != seq || l.Bounds().Last != prev || len(l.segments[n-1].frames) == 0 {
-		return nil, fmt.Errorf("%w: discontinuous segment", ErrCorrupt)
 	}
 	s := &segment{name: name, seq: seq, prev: prev, size: segmentSize}
 	l.segments = append(l.segments, s)
 	for s.size < size {
-		es, used, err := readFrame(f, s.size, size)
+		at := place{seq, s.size}
+		es, used, err := readFrame(f, at, size)
 		if errors.Is(err, ErrCorrupt) {
-			return invalidTail(f, name, s.size, size, last)
+			return invalidTail(f, name, at, size, last)
 		}
 		if err != nil {
 			return nil, err
@@ -142,34 +184,38 @@ func (l *logStore) scan(f vfs.File, name string, last bool) (*tornTail, error) {
 	return nil, nil
 }
 
-func readFrame(f vfs.File, off, size int64) ([]raft.Entry, int64, error) {
-	if size-off < frameSize {
+func readFrame(f vfs.File, at place, size int64) ([]raft.Entry, int64, error) {
+	if size-at.offset < frameSize {
 		return nil, 0, ErrCorrupt
 	}
 	var h [frameSize]byte
-	if _, err := f.ReadAt(h[:], off); err != nil {
+	if _, err := f.ReadAt(h[:], at.offset); err != nil {
 		return nil, 0, err
 	}
-	n, err := payloadSize(h[:])
-	if err != nil || int64(n) > size-off-frameSize {
+	n, err := payloadSize(h[:], at)
+	if err != nil || int64(n) > size-at.offset-frameSize {
 		return nil, 0, ErrCorrupt
 	}
 	b := make([]byte, n)
-	if _, err = f.ReadAt(b, off+frameSize); err != nil {
+	if _, err = f.ReadAt(b, at.offset+frameSize); err != nil {
 		return nil, 0, err
 	}
-	es, err := decodeFrame(h[:], b)
+	es, err := decodeFrame(h[:], b, at)
 	return es, int64(frameSize + n), err
 }
 
-func invalidTail(f vfs.File, name string, off, size int64, last bool) (*tornTail, error) {
+// invalidTail decides about the bytes from a damaged header or frame on. They
+// are a torn write only if this is the last segment and no valid frame follows.
+func invalidTail(f vfs.File, name string, at place, size int64, last bool) (*tornTail, error) {
 	if !last {
-		return nil, fmt.Errorf("%w: damaged non-final segment at %d", ErrCorrupt, off)
+		return nil, fmt.Errorf("%w: damaged segment at %d", ErrCorrupt, at.offset)
 	}
-	// Never trust a damaged length. Search overlapping windows for magic,
-	// validating each candidate independently of its position in the log.
-	start := off
-	if off != 0 {
+	// Never trust a damaged length: a frame can start at any offset. The windows
+	// overlap, so that each header is complete in one of them. Only a header that
+	// is valid at its offset costs another read. A copy of a frame within a value
+	// is not, so the work stays linear whatever clients have stored.
+	start := at.offset
+	if start != 0 {
 		start++
 	}
 	var buf [32 << 10]byte
@@ -178,47 +224,57 @@ func invalidTail(f vfs.File, name string, off, size int64, last bool) (*tornTail
 		if _, err := f.ReadAt(buf[:n], start); err != nil {
 			return nil, err
 		}
-		window := buf[:n]
-		for len(window) >= len(frameMagic) {
-			i := bytes.Index(window, []byte(frameMagic))
-			if i < 0 {
+		starts := buf[:n-frameSize+int64(len(frameMagic))]
+		for i := 0; ; i++ {
+			next := bytes.Index(starts[i:], []byte(frameMagic))
+			if next < 0 {
 				break
 			}
-			pos := start + n - int64(len(window)-i)
+			i += next
+			pos := place{at.segment, start + int64(i)}
+			if _, err := payloadSize(buf[i:i+frameSize], pos); err != nil {
+				continue
+			}
 			_, _, err := readFrame(f, pos, size)
 			if err == nil {
-				return nil, fmt.Errorf("%w: valid frame at %d after damage", ErrCorrupt, pos)
+				return nil, fmt.Errorf("%w: valid frame at %d after damage", ErrCorrupt, pos.offset)
 			}
 			if !errors.Is(err, ErrCorrupt) {
 				return nil, err
 			}
-			window = window[i+1:]
 		}
-		start += n - int64(len(frameMagic)-1)
+		start += n - frameSize + 1
 	}
-	return &tornTail{name, off, size}, nil
+	return &tornTail{name, at.offset, size}, nil
 }
 
+// quarantine copies the torn bytes. An unfinished segment is then removed. A torn
+// frame disappears when the segment is renewed.
 func (l *logStore) quarantine(t tornTail, target string) error {
 	if err := l.clearTemp(target + ".tmp"); err != nil {
 		return err
 	}
-	err := l.replace(target, func(dst vfs.File) error {
-		src, err := l.fs.Open(t.name)
-		if err != nil {
-			return err
-		}
-		n, err := io.Copy(dst, io.NewSectionReader(src, t.offset, t.size-t.offset))
-		if err == nil && n != t.size-t.offset {
-			err = io.ErrUnexpectedEOF
-		}
-		return errors.Join(err, src.Close())
-	})
-	if err != nil {
+	err := l.replace(target, func(dst vfs.File) error { return l.copy(dst, t.name, t.offset, t.size) })
+	if err != nil || t.offset > 0 {
 		return err
 	}
-	if t.offset == 0 {
-		return l.remove(t.name)
+	return l.remove(t.name)
+}
+
+// createLog makes the first segment of a new node.
+func createLog(fs vfs.FS, dir string, mode SyncMode) error {
+	_, err := disk{fs, mode}.createSegment(dir, 1, Position{})
+	return err
+}
+
+func isFirstSegment(fs vfs.FS, name string) (bool, error) {
+	if path.Base(name) != segmentName(1, Position{}) {
+		return false, nil
 	}
-	return l.truncate(t.name, t.offset)
+	f, err := fs.Open(name)
+	if err != nil {
+		return false, err
+	}
+	size, err := f.Size()
+	return size <= segmentSize, errors.Join(err, f.Close())
 }

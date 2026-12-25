@@ -192,11 +192,32 @@ func (c *cluster) partition() {
 
 // breakDisk picks one of the next filesystem calls of a node, which may be a
 // call of its next recovery. A failed or interrupted call happens once.
+//
+// Some calls are too rare to be hit by counting, so some faults aim at them: the
+// next truncation, or a call that changes the disk in the next recovery.
 func (c *cluster) breakDisk(m *member) {
 	left := 1 + c.rng.IntN(60)
 	onlySync := c.rng.IntN(2) == 0
-	fault := []vfs.Fault{vfs.FaultError, vfs.FaultCrashBefore, vfs.FaultCrashDuring, vfs.FaultCrashAfter}[c.rng.IntN(4)]
+	fault := []vfs.Fault{vfs.FaultError, vfs.FaultErrorKept, vfs.FaultCrashBefore, vfs.FaultCrashDuring, vfs.FaultCrashAfter}[c.rng.IntN(5)]
+	aim := func(op vfs.Op) bool { return true }
+	switch c.rng.IntN(6) {
+	case 0:
+		left = 1
+		onlySync = false
+		aim = func(op vfs.Op) bool { return op.Kind == vfs.OpTruncate }
+	case 1:
+		left = 1 + c.rng.IntN(3)
+		onlySync = false
+		kind := []vfs.OpKind{vfs.OpCreate, vfs.OpWrite, vfs.OpRename}[c.rng.IntN(3)]
+		aim = func(op vfs.Op) bool { return m.recovering && op.Kind == kind }
+		if m.live != nil {
+			c.stop(m)
+		}
+	}
 	m.fault = func(op vfs.Op) vfs.Fault {
+		if !aim(op) {
+			return vfs.FaultNone
+		}
 		if onlySync && op.Kind != vfs.OpSync && op.Kind != vfs.OpSyncDir {
 			return vfs.FaultNone
 		}

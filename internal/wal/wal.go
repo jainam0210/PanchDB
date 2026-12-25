@@ -19,14 +19,35 @@
 //     the previous one succeeded, also when one Append needs several frames.
 //     Recovery depends on it: a bad frame with a valid frame after it must have
 //     been synced, so it is corruption and not a torn write.
+//   - The checksum of a frame header covers the segment sequence and the offset
+//     of the frame, so a frame is valid only at its own place. A value that
+//     contains the bytes of a frame, such as a backup of a segment, is not taken
+//     for a frame that follows a torn one.
+//   - The directory of an initialized node always holds a segment. CreateLog
+//     makes the first one before the node is used, and nothing removes the last.
+//     No segment at all is corruption. If only the newest segments are missing,
+//     nothing shows it: this loss is not detected.
 //   - A finished segment is synced before the next is created. In every new
 //     segment, the header is written and synced, and then the directory is
 //     synced, before the first frame is written.
 //   - Truncation deletes whole later segments from newest to oldest, then
-//     truncates the boundary segment and syncs it. Reset also deletes from
-//     newest to oldest, and CompactTo from oldest to newest. The directory is
-//     synced after every single removal: unsynced removals may survive a crash
-//     in any combination, which could leave a gap that recovery must refuse.
+//     truncates the boundary segment and syncs it. Reset first creates the new
+//     segment and then deletes the old ones, from newest to oldest. CompactTo
+//     deletes from oldest to newest. The directory is synced after every single
+//     removal: unsynced removals may survive a crash in any combination, which
+//     could leave a gap that recovery must refuse.
+//   - If a segment does not continue the one before it, but starts at or before
+//     the snapshot, the log starts there, and recovery deletes the segments
+//     before it. The snapshot covers all that they could be needed for. An
+//     interrupted Reset leaves this, or a removed segment that came back because
+//     the sync of its removal had failed. Any other gap is corruption.
+//   - After a truncation, a segment that came back in this way can contradict the
+//     log. Recovery cannot tell this from corruption and refuses to start.
+//   - Recovery never relies on a sync of what it found. The last sync before the
+//     restart may have failed, and then the data can be readable, but not durable,
+//     while another sync reports success. So it writes the accepted content of the
+//     last segment to a new file, syncs and renames it, and syncs the directory.
+//     OpenMeta does the same with the metadata.
 //   - A crash while creating a segment can leave a last segment with an invalid
 //     header. Recovery quarantines it only if no valid frame exists anywhere in
 //     the file, at any offset. If there is one, the header must have been
@@ -41,7 +62,7 @@
 //     write on the next start.
 //   - A torn frame or an unfinished segment is copied to quarantine under a .tmp
 //     name, synced and renamed, and the quarantine directory synced. Only then
-//     is the original truncated or removed, so that a crash part way can be
+//     is the original replaced or removed, so that a crash part way can be
 //     repeated. The name is derived from the segment and offset, never from a
 //     clock, and an existing copy with that name is replaced.
 //   - Length fields are bounded before any allocation.
@@ -61,6 +82,9 @@ var (
 	// ErrCorrupt means that data which must have been synced is damaged or
 	// missing. The node refuses to start.
 	ErrCorrupt = errors.New("wal: corrupt")
+	// ErrVersion means that a segment has another format version. Nothing is
+	// damaged, but this build cannot read it, and there is no migration.
+	ErrVersion = errors.New("wal: unsupported format version")
 	// ErrFailed is returned after an earlier write error.
 	ErrFailed = errors.New("wal: failed earlier and cannot be used")
 	// ErrCompacted means that an index is before the start of the log.
@@ -111,8 +135,9 @@ type Log interface {
 
 	// Reset discards every entry and restarts the log after pos. It is used
 	// when an installed snapshot does not match the log, and only once that
-	// snapshot is durable. A crash part way may leave any prefix of the old log
-	// or the empty new one. Recovery accepts each of these next to the snapshot.
+	// snapshot is durable. A crash part way may leave any of the old segments,
+	// with or without the empty new one. Recovery accepts each of these next to
+	// the snapshot.
 	Reset(pos Position) error
 
 	// CompactTo allows entries at index and before to be dropped. Only whole
@@ -170,11 +195,21 @@ type Recovery struct {
 	// Discarded is true when the log did not match the snapshot and was reset,
 	// which a crash during snapshot installation can cause.
 	Discarded bool
+	// Leftovers counts the segments that were deleted because the log starts
+	// after them.
+	Leftovers int
 }
 
-// OpenLog recovers the log in opts.Dir, or starts an empty one after
-// opts.Snapshot if there are no segments. It follows SPEC section 6.5, steps 3
-// to 6, and returns an error matching ErrCorrupt when the node must not start.
+// CreateLog makes the first, empty segment of a new node in dir, durably.
+func CreateLog(fs vfs.FS, dir string, sync SyncMode) error { return createLog(fs, dir, sync) }
+
+// IsFirstSegment reports whether a file is what CreateLog makes, complete or not,
+// and nothing more. Then the log was never used.
+func IsFirstSegment(fs vfs.FS, name string) (bool, error) { return isFirstSegment(fs, name) }
+
+// OpenLog recovers the log in opts.Dir, which CreateLog must have made. It
+// follows SPEC section 6.5, steps 3 to 6, and returns an error matching
+// ErrCorrupt or ErrVersion when the node must not start.
 // It finishes all checks before it changes or deletes any segment, so after
 // ErrCorrupt every segment is as it was.
 // Recovery may itself crash at any call, and must then succeed on the next try.
@@ -188,8 +223,9 @@ func CreateMeta(fs vfs.FS, dir string, sync SyncMode) (MetaStore, error) {
 	return createMeta(fs, dir, sync)
 }
 
-// OpenMeta reads the metadata file in dir. A missing file or bad checksum
-// matches ErrCorrupt: treating it as new would forget a vote.
+// OpenMeta reads the metadata file in dir and writes it again, so that what it
+// returns is durable. A missing file or bad checksum matches ErrCorrupt: treating
+// it as new would forget a vote.
 func OpenMeta(fs vfs.FS, dir string, sync SyncMode) (MetaStore, error) {
 	return openMeta(fs, dir, sync)
 }

@@ -41,14 +41,14 @@ func TestSplitBatchReleasesNothingEarly(t *testing.T) {
 		t.Fatal("reference run", len(out.Send), c.seen)
 	}
 	// Each frame has its own write, and the sync of the first comes before the
-	// write of the second. A segment header is also one write and one sync.
+	// write of the second. The header of the second segment is between them.
 	var order []string
 	for _, op := range d.calls {
 		if kind, name, _ := strings.Cut(op, " "); strings.HasSuffix(name, ".seg") && (kind == "write" || kind == "sync") {
 			order = append(order, kind)
 		}
 	}
-	if want := slices.Repeat([]string{"write", "sync"}, 4); !slices.Equal(order, want) {
+	if want := slices.Repeat([]string{"write", "sync"}, 3); !slices.Equal(order, want) {
 		t.Fatal(order)
 	}
 	total := len(d.calls)

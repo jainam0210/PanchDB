@@ -137,9 +137,12 @@ func openMeta(fs vfs.FS, dir string, mode SyncMode) (MetaStore, error) {
 	if err = m.clearTemp(m.name + ".tmp"); err != nil {
 		return nil, err
 	}
-	// A process crash can leave a visible rename whose directory was never synced.
-	if err = m.syncDir(dir); err != nil {
-		return nil, err
+	// The rename that put this file here may not be durable, after a crash of the
+	// process or a failed sync, and after a failed one no sync can make it so.
+	if mode != SyncNever {
+		if err = m.store(m.current); err != nil {
+			return nil, err
+		}
 	}
 	return m, nil
 }

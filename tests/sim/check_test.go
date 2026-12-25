@@ -1,6 +1,8 @@
 package sim
 
 import (
+	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"github.com/jainam0210/PanchDB/internal/kv"
 	"github.com/jainam0210/PanchDB/internal/node"
 	"github.com/jainam0210/PanchDB/internal/raft"
+	"github.com/jainam0210/PanchDB/internal/snapshot"
 	"github.com/jainam0210/PanchDB/internal/vfs"
 	"github.com/jainam0210/PanchDB/internal/wal"
 	"github.com/jainam0210/PanchDB/tests/linear"
@@ -216,6 +219,62 @@ func TestNoAckBeforeApply(t *testing.T) {
 	}
 }
 
+// If the checker lost a prefix, it must say so and not skip the check.
+func TestMissingPrefixIsAnError(t *testing.T) {
+	k := checker{members: 3}
+	require(t, k.observe(observation(1, raft.Follower, 1, 0, 0, 1), nil))
+	delete(k.prefixes, wal.Position{Index: 1, Term: 1})
+	if err := k.hold(observation(2, raft.Follower, 1, 0, 0, 1)); err == nil || !strings.Contains(err.Error(), "no prefix") {
+		t.Fatal(err)
+	}
+}
+
+// A node may stay down only if a removed segment really came back. Without that,
+// or with any other error, a refusal to start fails the run.
+func TestOnlyAReturnedSegmentExcusesARefusal(t *testing.T) {
+	// removed deletes a file, and the sync of its directory fails.
+	removed := func(name string) vfs.CrashFS {
+		fs := vfs.NewMemory()
+		require(t, fs.MkdirAll("wal"))
+		require(t, fs.SyncDir("."))
+		f, err := fs.Create(name)
+		require(t, err)
+		require(t, errors.Join(f.Sync(), f.Close(), fs.SyncDir("wal"), fs.Remove(name)))
+		fs.SetInjector(func(vfs.Op) vfs.Fault { return vfs.FaultErrorKept })
+		if fs.SyncDir("wal") == nil {
+			t.Fatal("no fault")
+		}
+		return fs
+	}
+	back := func(fs vfs.CrashFS) vfs.CrashFS {
+		for seed := range uint64(100) {
+			fs.Crash()
+			next, err := fs.Restart(rand.New(rand.NewPCG(seed, 0)))
+			require(t, err)
+			if len(next.Undead()) > 0 {
+				return next
+			}
+			fs = next
+		}
+		t.Fatal("the file never came back")
+		return nil
+	}
+	corrupt := fmt.Errorf("scan: %w", wal.ErrCorrupt)
+	if !refused(back(removed("wal/1.seg")), corrupt) {
+		t.Error("a segment came back, but the refusal was not excused")
+	}
+	for name, excused := range map[string]bool{
+		"nothing came back":  refused(removed("wal/1.seg"), corrupt),
+		"another file":       refused(back(removed("wal/1.snap")), corrupt),
+		"another error":      refused(back(removed("wal/1.seg")), errors.New("no space")),
+		"a damaged snapshot": refused(back(removed("wal/1.seg")), snapshot.ErrCorrupt),
+	} {
+		if excused {
+			t.Errorf("%s: the refusal was excused", name)
+		}
+	}
+}
+
 func TestDelayedOlderElection(t *testing.T) {
 	// Term 1 grants were sent before term 2. Their delayed arrival can
 	// leave an isolated node believing it leads term 1 after a term 2 ACK.
@@ -341,16 +400,13 @@ func TestMajorityAfterLeaderCrash(t *testing.T) {
 }
 
 // A copy whose sync was interrupted is not evidence. It is once recovery has
-// found it in the page cache and synced it.
+// found it in the page cache and written it to a new, synced file.
 func TestUnsyncedCopyDoesNotCount(t *testing.T) {
 	c := real(t, 121, 3)
 	m := c.node(2)
-	syncs := 0
 	m.fault = func(op vfs.Op) vfs.Fault {
 		if op.Kind == vfs.OpSync && strings.HasSuffix(op.Name, ".seg") {
-			if syncs++; syncs == 2 { // the first one is for the header
-				return vfs.FaultCrashBefore
-			}
+			return vfs.FaultCrashBefore
 		}
 		return vfs.FaultNone
 	}

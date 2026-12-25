@@ -179,8 +179,10 @@ func TestFaults(t *testing.T) {
 
 var profiles = [2]string{"mixed", "storm"}
 
-// rare are the kinds that a profile does not aim at. The other one must have them.
-var rare = [2][]string{{"LateReplies"}, {"TornTails", "Installs"}}
+// rare are the kinds that a profile does not aim at. The other one must have them,
+// except for Refusals: they are not a goal, only counted.
+var rare = [2][]string{{"LateReplies", "Refusals"}, {"TornTails", "Installs", "Refusals",
+	"TruncateFaults", "RecoveryCreates", "RecoveryWrites", "RecoveryRenames"}}
 
 func profile(seed uint64) int {
 	if stormy(seed) {

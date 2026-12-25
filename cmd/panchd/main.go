@@ -19,6 +19,7 @@ import (
 	"github.com/jainam0210/PanchDB/internal/metrics"
 	"github.com/jainam0210/PanchDB/internal/node"
 	"github.com/jainam0210/PanchDB/internal/server"
+	"github.com/jainam0210/PanchDB/internal/vfs"
 )
 
 const (
@@ -35,10 +36,12 @@ func main() {
 	defer stop()
 	// After the first signal, a second one ends the process at once.
 	context.AfterFunc(ctx, stop)
-	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(ctx, os.Args[1:], os.Stdout, os.Stderr, nil))
 }
 
-func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+// run is main without the process. A test can give a filesystem that fails. Nil is
+// the one of the host.
+func run(ctx context.Context, args []string, stdout, stderr io.Writer, fs vfs.FS) int {
 	var path, level string
 	var initNew, initIfEmpty bool
 	cmd := &cobra.Command{
@@ -58,7 +61,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			} else if initIfEmpty {
 				mode = node.InitIfEmpty
 			}
-			if err := serve(ctx, path, mode, slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: l}))); err != nil {
+			if err := serve(ctx, path, mode, slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: l})), fs); err != nil {
 				return failure{err}
 			}
 			return nil
@@ -90,7 +93,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 // serve runs the node until ctx ends or a fatal error stops it. It is the only
 // place that turns such an error into the end of the process.
-func serve(ctx context.Context, path string, mode node.InitMode, logger *slog.Logger) error {
+func serve(ctx context.Context, path string, mode node.InitMode, logger *slog.Logger, fs vfs.FS) error {
 	cfg, err := config.Load(path)
 	if err != nil {
 		return err
@@ -109,7 +112,7 @@ func serve(ctx context.Context, path string, mode node.InitMode, logger *slog.Lo
 	}
 	registry := metrics.NewRegistry()
 	s, err := server.Start(server.Options{
-		Config: cfg, Init: mode, Peer: peer, Client: client, Logger: logger, Metrics: metrics.New(registry),
+		Config: cfg, Init: mode, Peer: peer, Client: client, Logger: logger, Metrics: metrics.New(registry), FS: fs,
 	})
 	if err != nil {
 		return errors.Join(err, scrape.Close())

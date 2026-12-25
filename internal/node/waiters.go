@@ -3,25 +3,44 @@ package node
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 
 	"github.com/jainam0210/PanchDB/internal/kv"
 )
 
-// slots bounds the pending proposals. A slot is taken before the proposal is
-// queued and given back when its outcome is known, even if the client left long
-// before: until then the entry still takes memory.
+// slots bounds pending work by number and by bytes. The slot of a proposal is
+// taken before it is queued and given back when its outcome is known, even if the
+// client left long before: until then the entry still takes memory.
 type slots struct {
-	used atomic.Int64
-	max  int64
+	max      int
+	maxBytes int64
+
+	mu    sync.Mutex
+	used  int
+	bytes int64
 }
 
-func (s *slots) take() bool {
-	if s.used.Add(1) > s.max {
-		s.used.Add(-1)
+func (s *slots) take(size int) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used >= s.max || s.bytes+int64(size) > s.maxBytes {
 		return false
 	}
+	s.used++
+	s.bytes += int64(size)
 	return true
+}
+
+func (s *slots) give(size int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.used--
+	s.bytes -= int64(size)
+}
+
+func (s *slots) inUse() (int, int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.used, s.bytes
 }
 
 type outcome struct {
@@ -38,7 +57,7 @@ type proposal struct {
 
 // finish is called exactly once.
 func (p *proposal) finish(r kv.Result, err error) {
-	p.slots.used.Add(-1)
+	p.slots.give(len(p.data))
 	p.done <- outcome{r, err}
 }
 

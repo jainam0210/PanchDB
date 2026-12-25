@@ -20,11 +20,23 @@ type change struct {
 	remove, add string
 	file        *inode
 }
+
+// inode is a directory or a file. What a program sees is in names and data, and
+// what a power loss leaves for certain is in stable and synced. A sync writes
+// only what is marked as changed since the last one: pending, or the bytes from
+// dirty on and the size. A failed sync clears these marks. So a change can stay
+// visible, and no later sync ever writes it.
 type inode struct {
 	names, stable map[string]*inode
 	pending       []change
-	data, synced  []byte
-	locked        bool
+	// undead are the names in stable whose removal was lost in this way. They
+	// come back after a power loss.
+	undead map[string]bool
+
+	data, synced []byte
+	dirty        int
+	resized      bool
+	locked       bool
 }
 
 func directory() *inode { return &inode{names: map[string]*inode{}, stable: map[string]*inode{}} }
@@ -37,7 +49,40 @@ func (c change) apply(names map[string]*inode) {
 	}
 }
 func (d *inode) edit(c change) { c.apply(d.names); d.pending = append(d.pending, c) }
-func (d *inode) persist()      { d.stable = maps.Clone(d.names); d.pending = nil }
+func (d *inode) persist(changes []change) {
+	for _, c := range changes {
+		c.apply(d.stable)
+		delete(d.undead, c.remove)
+		delete(d.undead, c.add)
+	}
+}
+
+// forget drops the marks of a directory after a failed sync.
+func (d *inode) forget() {
+	for _, c := range d.pending {
+		if c.remove != "" && d.stable[c.remove] != nil {
+			if d.undead == nil {
+				d.undead = map[string]bool{}
+			}
+			d.undead[c.remove] = true
+		}
+		// A name that was made again is not one that comes back.
+		delete(d.undead, c.add)
+	}
+	d.pending = nil
+}
+
+// flushed returns the content of a file if everything marked gets to the disk.
+func (f *inode) flushed() []byte {
+	if !f.resized {
+		return f.synced
+	}
+	disk := make([]byte, len(f.data))
+	copy(disk, f.synced)
+	copy(disk[f.dirty:], f.data[f.dirty:])
+	return disk
+}
+func (f *inode) settle() { f.dirty, f.resized = len(f.data), false }
 
 type memory struct {
 	mu      sync.Mutex
@@ -45,6 +90,7 @@ type memory struct {
 	crashed bool
 	count   uint64
 	inject  Injector
+	undead  []string
 }
 
 // NewMemory starts an empty filesystem. Both "." and "/" name its root.
@@ -69,9 +115,23 @@ func (m *memory) restart(rng *rand.Rand) (CrashFS, error) {
 		return nil, errors.New("vfs: restart of live filesystem")
 	}
 	if rng == nil {
-		return &memory{root: m.root.clone(make(map[*inode]*inode))}, nil
+		return &memory{root: m.root.clone(make(map[*inode]*inode)), undead: m.undead}, nil
 	}
-	return &memory{root: m.root.recover(rng)}, nil
+	n := &memory{undead: slices.Clone(m.undead)}
+	n.root = m.root.recover(rng, "", &n.undead)
+	return n, nil
+}
+func (m *memory) Undead() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var names []string
+	for _, name := range m.undead {
+		if d, err := m.dir(path.Dir(name), false); err == nil && d.names[path.Base(name)] != nil {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 // A process crash preserves the dirty cache without implicitly syncing it.
@@ -79,7 +139,7 @@ func (f *inode) clone(seen map[*inode]*inode) *inode {
 	if f == nil || seen[f] != nil {
 		return seen[f]
 	}
-	n := &inode{data: slices.Clone(f.data), synced: slices.Clone(f.synced), names: maps.Clone(f.names), stable: maps.Clone(f.stable), pending: slices.Clone(f.pending)}
+	n := &inode{data: slices.Clone(f.data), synced: slices.Clone(f.synced), names: maps.Clone(f.names), stable: maps.Clone(f.stable), pending: slices.Clone(f.pending), undead: maps.Clone(f.undead), dirty: f.dirty, resized: f.resized}
 	seen[f] = n
 	for _, names := range []map[string]*inode{n.names, n.stable} {
 		for k, v := range names {
@@ -92,9 +152,9 @@ func (f *inode) clone(seen map[*inode]*inode) *inode {
 	return n
 }
 
-func (f *inode) recover(rng *rand.Rand) *inode {
+func (f *inode) recover(rng *rand.Rand, name string, undead *[]string) *inode {
 	if f.names == nil {
-		data := f.data
+		data := f.flushed()
 		if !bytes.Equal(data, f.synced) {
 			switch rng.IntN(4) {
 			case 0:
@@ -113,7 +173,7 @@ func (f *inode) recover(rng *rand.Rand) *inode {
 				}
 			}
 		}
-		return &inode{data: slices.Clone(data), synced: slices.Clone(data)}
+		return &inode{data: slices.Clone(data), synced: slices.Clone(data), dirty: len(data)}
 	}
 	names := maps.Clone(f.stable)
 	for _, c := range f.pending {
@@ -122,10 +182,14 @@ func (f *inode) recover(rng *rand.Rand) *inode {
 		}
 	}
 	d := directory()
-	for _, name := range slices.Sorted(maps.Keys(names)) {
-		d.names[name] = names[name].recover(rng)
+	for _, base := range slices.Sorted(maps.Keys(names)) {
+		full := path.Join(name, base)
+		if f.undead[base] && names[base] == f.stable[base] {
+			*undead = append(*undead, full)
+		}
+		d.names[base] = names[base].recover(rng, full, undead)
 	}
-	d.persist()
+	d.stable = maps.Clone(d.names)
 	return d
 }
 func common(a, b []byte) int {
@@ -156,8 +220,8 @@ func (m *memory) call(op Op, run func(Fault) error) error {
 	case FaultCrashBefore:
 		m.crashed = true
 		return ErrCrashed
-	case FaultError:
-		if op.Kind == OpWrite || op.Kind == OpSync {
+	case FaultError, FaultErrorKept:
+		if op.Kind == OpWrite || op.Kind == OpSync || op.Kind == OpSyncDir {
 			_ = run(fault)
 		}
 		return &fs.PathError{Op: "inject", Path: op.Name, Err: errInjected}
@@ -217,13 +281,19 @@ func (m *memory) SyncDir(name string) error {
 		if err != nil {
 			return err
 		}
-		if f == FaultCrashDuring {
-			for _, c := range d.pending[:len(d.pending)/2] {
-				c.apply(d.stable)
-			}
-			d.pending = d.pending[len(d.pending)/2:]
-		} else {
-			d.persist()
+		switch f {
+		case FaultError:
+			d.forget()
+			d.names, d.undead = maps.Clone(d.stable), nil
+		case FaultErrorKept:
+			d.forget()
+		case FaultCrashDuring:
+			half := len(d.pending) / 2
+			d.persist(d.pending[:half])
+			d.pending = d.pending[half:]
+		default:
+			d.persist(d.pending)
+			d.pending = nil
 		}
 		return nil
 	})
@@ -360,10 +430,11 @@ func (h *handle) Write(p []byte) (int, error) {
 	var n int
 	err := h.call(OpWrite, len(p), func(i *inode, f Fault) error {
 		n = len(p)
-		if f == FaultCrashDuring || f == FaultError {
+		if f == FaultCrashDuring || f == FaultError || f == FaultErrorKept {
 			n /= 2
 		}
 		i.data = append(i.data, p[:n]...)
+		i.resized = i.resized || n > 0
 		return nil
 	})
 	return n, err
@@ -374,6 +445,7 @@ func (h *handle) Truncate(n int64) error {
 			return fs.ErrInvalid
 		}
 		i.data = i.data[:n]
+		i.dirty, i.resized = min(i.dirty, int(n)), true
 		return nil
 	})
 }
@@ -387,13 +459,18 @@ func (h *handle) Sync() error {
 		switch f {
 		case FaultError:
 			i.data = slices.Clone(i.synced)
+			i.settle()
+		case FaultErrorKept:
+			i.settle()
 		case FaultCrashDuring:
-			start := common(i.synced, i.data)
-			if start < len(i.data) {
-				i.synced = slices.Clone(i.data[:start+(len(i.data)-start)/2])
+			disk := i.flushed()
+			start := common(i.synced, disk)
+			if start < len(disk) {
+				i.synced = slices.Clone(disk[:start+(len(disk)-start)/2])
 			}
 		default:
-			i.synced = slices.Clone(i.data)
+			i.synced = slices.Clone(i.flushed())
+			i.settle()
 		}
 		return nil
 	})

@@ -171,7 +171,7 @@ func (s *Server) open(o Options) error {
 			Sync: syncMode, MaxSnapshotBytes: c.Snapshot.MaxIncomingBytes,
 		},
 		Raft: rc, Tick: time.Duration(c.Timing.Tick),
-		GroupCommitEvents: c.Limits.GroupCommitEvents, PendingProposals: c.Limits.PendingProposals,
+		GroupCommitEvents: c.Limits.GroupCommitEvents, PendingProposals: c.Limits.PendingProposals, PendingBytes: c.Limits.PendingBytes,
 		SnapshotEntries: c.Snapshot.Entries, SnapshotBytes: c.Snapshot.LogBytes,
 		Logger: s.log, Metrics: s.metrics,
 	})
@@ -198,9 +198,16 @@ func checkLimits(l config.Limits) error {
 	// See the command codec: a CAS has two values and 31 bytes of framing, and a
 	// batch 9 bytes per operation and 22 more. The first line avoids an overflow in the second.
 	const most = maxEntryData
-	if l.KeyBytes > most || l.ValueBytes > most || l.BatchBytes > most || l.BatchOps > most ||
-		l.KeyBytes+2*l.ValueBytes+31 > most || l.BatchBytes+9*l.BatchOps+22 > most {
+	if l.KeyBytes > most || l.ValueBytes > most || l.BatchBytes > most || l.BatchOps > most {
+		return fmt.Errorf("limits: no single limit may exceed a log entry of %d bytes", most)
+	}
+	largest := max(l.KeyBytes+2*l.ValueBytes+31, l.BatchBytes+9*l.BatchOps+22)
+	if largest > most {
 		return fmt.Errorf("limits: the largest CAS or batch would not fit into a log entry of %d bytes", most)
+	}
+	// Otherwise such a request would be refused as overload for ever.
+	if l.PendingBytes < int64(largest) {
+		return fmt.Errorf("limits: pending_bytes is %d, but one request can take %d", l.PendingBytes, largest)
 	}
 	return nil
 }

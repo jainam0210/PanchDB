@@ -81,14 +81,17 @@ func TestAppendSyncBeforeReply(t *testing.T) {
 	}
 }
 
-// The same for the first append of a node, which also creates a segment. The
-// reply needs the synced header, the synced name of the file and the synced
-// frame. Missing any of them, the cut is missed or a reply gets out.
+// The same for an append that starts a new segment. The reply needs the synced
+// header, the synced name of the file and the synced frame. Missing any of them,
+// the cut is missed or a reply gets out.
 func TestAppendSyncCuts(t *testing.T) {
 	for _, cut := range []string{"header", "directory", "frame"} {
 		t.Run(cut, func(t *testing.T) {
 			c := real(t, 118, 3)
 			m := c.node(2)
+			probe(t, c, 1, 2, raft.AppendRequest{Seq: 1, Term: 1, Entries: entries(1)})
+			// Larger than a segment, so it does not fit behind the first entry.
+			big := raft.Entry{Index: 2, Term: 1, Type: raft.EntryCommand, Data: make([]byte, c.settings.segment)}
 			created, syncs, hit, reply := false, 0, false, false
 			m.fault = func(op vfs.Op) vfs.Fault {
 				segment := strings.HasSuffix(op.Name, ".seg")
@@ -113,8 +116,8 @@ func TestAppendSyncCuts(t *testing.T) {
 				}
 				return []int{1}
 			}
-			require(t, c.send(c.node(1), raft.Send{To: 2, Msg: raft.AppendRequest{Seq: 1, Term: 1, Entries: entries(1)}}))
-			require(t, c.until(2, nil))
+			require(t, c.send(c.node(1), raft.Send{To: 2, Msg: raft.AppendRequest{Seq: 2, Term: 1, PrevLogIndex: 1, PrevLogTerm: 1, Entries: []raft.Entry{big}}}))
+			require(t, c.until(c.now+2, nil))
 			if !hit || reply || m.live != nil {
 				t.Fatalf("append %s sync cut hit=%t reply=%t stopped=%t", cut, hit, reply, m.live == nil)
 			}
@@ -290,17 +293,24 @@ func TestSnapshotSessionRetry(t *testing.T) {
 // An unsynced snapshot could otherwise survive all chosen restart draws.
 func checkCompaction(ops []vfs.Op) error {
 	var synced, final string
-	durable, readBack := false, false
+	readBack, durable := false, false
 	for _, op := range ops {
 		switch op.Kind {
 		case vfs.OpSync:
 			if path.Dir(op.Name) == "data/snap" {
-				synced = op.Name
+				synced, final, readBack, durable = op.Name, "", false, false
+			}
+		case vfs.OpRead:
+			if op.Name == synced {
+				readBack = true
 			}
 		case vfs.OpRename:
 			if strings.HasSuffix(op.NewName, ".snap") {
 				if synced == "" || synced != op.Name {
 					return errors.New("snapshot renamed before file sync")
+				}
+				if !readBack {
+					return errors.New("snapshot renamed before it was read back")
 				}
 				final = op.NewName
 			}
@@ -308,14 +318,10 @@ func checkCompaction(ops []vfs.Op) error {
 			if final != "" && path.Clean(op.Name) == path.Dir(final) {
 				durable = true
 			}
-		case vfs.OpRead:
-			if durable && op.Name == final {
-				readBack = true
-			}
 		case vfs.OpRemove:
 			if strings.HasSuffix(op.Name, ".seg") {
-				if !readBack {
-					return errors.New("compaction before durable snapshot readback")
+				if !durable {
+					return errors.New("compaction before the snapshot is durable")
 				}
 				return nil
 			}
@@ -327,9 +333,9 @@ func checkCompaction(ops []vfs.Op) error {
 func TestCompactionWitness(t *testing.T) {
 	ops := []vfs.Op{
 		{Kind: vfs.OpSync, Name: "data/snap/file.tmp"},
+		{Kind: vfs.OpRead, Name: "data/snap/file.tmp"},
 		{Kind: vfs.OpRename, Name: "data/snap/file.tmp", NewName: "data/snap/file.snap"},
 		{Kind: vfs.OpSyncDir, Name: "data/snap"},
-		{Kind: vfs.OpRead, Name: "data/snap/file.snap"},
 		{Kind: vfs.OpRemove, Name: "data/wal/file.seg"},
 	}
 	require(t, checkCompaction(ops))

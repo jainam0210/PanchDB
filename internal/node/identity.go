@@ -15,11 +15,13 @@ import (
 )
 
 // The identity file is: magic, format version, node ID, cluster ID, CRC32C of
-// everything before it. The cluster ID fills the space that the rest leaves.
+// everything before it. The cluster ID fills the space that the rest leaves. The
+// version is that of the whole data directory: it is raised with every change of
+// a file format, so that an old directory is refused before anything else is read.
 const (
 	identityName    = "IDENTITY"
 	identityMagic   = "PIDN"
-	identityVersion = 1
+	identityVersion = 2
 	identityFixed   = 4 + 4 + 8 + 4
 	maxClusterID    = 1 << 10
 )
@@ -49,6 +51,10 @@ func checkIdentity(fs vfs.FS, opts StorageOptions) error {
 		crc32.Checksum(b[:n], castagnoli) != binary.LittleEndian.Uint32(b[n:]) {
 		return fmt.Errorf("%w: identity file", wal.ErrCorrupt)
 	}
+	if v := binary.LittleEndian.Uint32(b[4:]); v != identityVersion {
+		return fmt.Errorf("%w: found format version %d, but this build reads only version %d and has no migration",
+			ErrWrongIdentity, v, identityVersion)
+	}
 	if !bytes.Equal(b, encodeIdentity(opts.ClusterID, opts.NodeID)) {
 		return fmt.Errorf("%w: found format %d, node %d, cluster %q", ErrWrongIdentity,
 			binary.LittleEndian.Uint32(b[4:]), binary.LittleEndian.Uint64(b[8:]), b[16:n])
@@ -56,8 +62,8 @@ func checkIdentity(fs vfs.FS, opts StorageOptions) error {
 	return nil
 }
 
-// writeIdentity finishes initialization. A temporary file that an interrupted
-// attempt left was already removed.
+// writeIdentity finishes initialization, and renews the file at every later
+// start. A temporary file that an interrupted attempt left was already removed.
 func writeIdentity(fs vfs.FS, opts StorageOptions) error {
 	name := path.Join(opts.Dir, identityName)
 	f, err := fs.Create(name + ".tmp")

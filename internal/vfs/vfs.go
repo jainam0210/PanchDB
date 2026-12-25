@@ -28,6 +28,10 @@
 // never retries, because after a failed fsync the kernel may drop the dirty
 // pages and report success on the next call.
 //
+// The same holds for the next process. What it reads after a restart may be such
+// a page or name: visible, but not durable, and a sync does not change that. So
+// recovery never syncs a file or name to make it durable. It writes a new file.
+//
 // After an error callers may close files and nothing else. In particular they
 // must not try to repair or remove what they were writing: recovery does that.
 package vfs

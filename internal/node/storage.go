@@ -79,11 +79,20 @@ type Storage struct {
 //
 // With InitNever, a missing directory is not created.
 //
+// Nothing found at a start is known to be durable, because the last sync of the
+// process before may have failed. So IDENTITY, meta, the newest snapshot and the
+// last segment are each written again, to a new file that replaces the old one.
+//
 // When creating a node, IDENTITY is written last, by a temporary file, sync,
 // rename and directory sync. Its presence means that initialization finished.
 // A directory without IDENTITY counts as empty if it holds only what an
-// interrupted initialization can leave: LOCK, empty subdirectories, a zero meta
-// and *.tmp. Anything else without IDENTITY is corruption.
+// interrupted initialization can leave: LOCK, subdirectories with nothing but a
+// first segment without entries, a zero meta and *.tmp. Anything else without
+// IDENTITY is corruption. The subdirectories are then made again.
+//
+// One name stays uncertain, that of the data directory itself: it can be a mount
+// point, so it is not made again. If the sync of its parent failed, a power loss
+// can remove the whole directory (SPEC section 6.6).
 //
 // It may crash at any filesystem call, and the next call must then succeed. On
 // error it releases everything it took.
@@ -180,6 +189,12 @@ func (s *Storage) open(fs vfs.FS, opts StorageOptions) error {
 		if err = removeTemps(fs, opts, opts.Dir); err != nil {
 			return err
 		}
+		// Its name may not be durable, as OpenMeta explains for its own file.
+		if opts.Sync != wal.SyncNever {
+			if err = writeIdentity(fs, opts); err != nil {
+				return fmt.Errorf("renew identity: %w", err)
+			}
+		}
 	} else if err = s.initialize(fs, opts, names); err != nil {
 		return err
 	}
@@ -223,6 +238,7 @@ func (s *Storage) open(fs vfs.FS, opts StorageOptions) error {
 // It first makes sure that there is nothing else in the directory.
 func (s *Storage) initialize(fs vfs.FS, opts StorageOptions, names []string) error {
 	hasMeta := false
+	var found []string // subdirectories, each after its content
 	for _, name := range names {
 		full := path.Join(opts.Dir, name)
 		switch {
@@ -234,9 +250,20 @@ func (s *Storage) initialize(fs vfs.FS, opts StorageOptions, names []string) err
 			if err != nil {
 				return err
 			}
+			if name == logDir && len(inside) == 1 {
+				unused, err := wal.IsFirstSegment(fs, path.Join(full, inside[0]))
+				if err != nil {
+					return err
+				}
+				if unused {
+					found = append(found, path.Join(full, inside[0]), full)
+					continue
+				}
+			}
 			if len(inside) > 0 {
 				return fmt.Errorf("%w: no identity file, but %s is not empty", wal.ErrCorrupt, name)
 			}
+			found = append(found, full)
 		default:
 			return fmt.Errorf("%w: no identity file, but found %s", wal.ErrCorrupt, name)
 		}
@@ -258,6 +285,11 @@ func (s *Storage) initialize(fs vfs.FS, opts StorageOptions, names []string) err
 	if err := removeTemps(fs, opts, opts.Dir); err != nil {
 		return err
 	}
+	for _, name := range found {
+		if err := fs.Remove(name); err != nil {
+			return err
+		}
+	}
 	for _, dir := range opts.subdirs() {
 		if err := fs.MkdirAll(dir); err != nil {
 			return err
@@ -265,6 +297,9 @@ func (s *Storage) initialize(fs vfs.FS, opts StorageOptions, names []string) err
 	}
 	if err := opts.syncDir(fs, opts.Dir); err != nil {
 		return err
+	}
+	if err := wal.CreateLog(fs, path.Join(opts.Dir, logDir), opts.Sync); err != nil {
+		return fmt.Errorf("create log: %w", err)
 	}
 	if s.Meta == nil {
 		var err error

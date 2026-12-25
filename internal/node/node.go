@@ -56,7 +56,11 @@ type Options struct {
 
 	// GroupCommitEvents is the most events that share one fsync.
 	GroupCommitEvents int
-	PendingProposals  int
+	// PendingProposals and PendingBytes bound the proposals whose outcome is not
+	// known yet, by number and by the size of their commands. PendingBytes must
+	// have room for the largest command.
+	PendingProposals int
+	PendingBytes     int64
 	// A snapshot is taken after this many entries, or this many bytes of them,
 	// were applied since the last one.
 	SnapshotEntries uint64
@@ -109,15 +113,20 @@ type Node struct {
 	taken     chan raft.SnapshotTaken
 	lastCall  atomic.Uint64
 
-	slots   slots
+	slots slots
+	// reading bounds the reads from admission to the end of Barrier. The core
+	// bounds only those that are not confirmed yet, and a confirmed one can still
+	// wait for the applier.
+	reading slots
 	queue   applyQueue
 	waiters waiters
 	applied *appliedIndex
-	manual  chan *snapshotRequest
+	manual  chan chan *savePoint
 
 	status atomic.Pointer[Status]
 
 	stopOnce sync.Once
+	failOnce sync.Once
 	stopping chan struct{} // closed first: refuse new work
 	loopDone chan struct{}
 	drained  chan struct{} // closed when every request of a client has its answer
@@ -125,7 +134,7 @@ type Node struct {
 	started  bool
 	// closeOnce is for a node that was never started.
 	closeOnce sync.Once
-	err       error // set before stopping is closed
+	err       error // the first failure; read it only after done is closed
 	closeErr  error // set before done is closed
 }
 
@@ -137,7 +146,7 @@ func Open(opts Options) (*Node, error) {
 	if opts.Logger == nil {
 		opts.Logger = slog.New(slog.DiscardHandler)
 	}
-	if opts.GroupCommitEvents < 1 || opts.PendingProposals < 1 || opts.SnapshotEntries < 1 || opts.SnapshotBytes < 1 || opts.Tick <= 0 {
+	if opts.GroupCommitEvents < 1 || opts.PendingProposals < 1 || opts.PendingBytes < 1 || opts.SnapshotEntries < 1 || opts.SnapshotBytes < 1 || opts.Tick <= 0 {
 		return nil, errors.New("node: incomplete configuration")
 	}
 	if opts.Storage.MaxSnapshotBytes == 0 {
@@ -163,9 +172,10 @@ func Open(opts Options) (*Node, error) {
 		reads:     make(chan *readRequest, opts.Raft.MaxPendingReads),
 		fromPeers: make(chan peerEvent, 256),
 		taken:     make(chan raft.SnapshotTaken, 1),
-		slots:     slots{max: int64(opts.PendingProposals)},
+		slots:     slots{max: opts.PendingProposals, maxBytes: opts.PendingBytes},
+		reading:   slots{max: opts.Raft.MaxPendingReads},
 		queue:     applyQueue{wake: make(chan struct{}, 1)},
-		manual:    make(chan *snapshotRequest),
+		manual:    make(chan chan *savePoint),
 		stopping:  make(chan struct{}),
 		loopDone:  make(chan struct{}),
 		drained:   make(chan struct{}),
@@ -185,6 +195,9 @@ func Open(opts Options) (*Node, error) {
 	}
 	if r.Discarded {
 		n.log.Warn("the log did not match the snapshot and was discarded, as after a crash during installation")
+	}
+	if r.Leftovers > 0 {
+		n.log.Warn("deleted old segments that the snapshot covers, as after a crash during installation or a failed sync", "segments", r.Leftovers)
 	}
 	latest, _ := st.Snapshots.Latest()
 	n.metrics.Recovered(took, torn, latest.Size)
@@ -221,6 +234,9 @@ func (n *Node) restore() error {
 	if err != nil {
 		return err
 	}
+	// The core and the log have what they need. This view would keep every entry
+	// of the log at this start in memory, also after compaction.
+	n.storage.Restored.Entries = nil
 	n.status.Store(&Status{Status: n.driver.Status(), LogBytes: n.driver.LogBytes()})
 	n.applier, err = NewApplier(n.sm, n.storage.Snapshots)
 	return err
@@ -272,17 +288,19 @@ func (n *Node) Stop() error {
 // The caller must then call Stop.
 func (n *Node) Stopping() <-chan struct{} { return n.stopping }
 
-// stop records why the node stops. Only the first reason counts. A fatal error
-// comes from the driver, the applier or the snapshot worker. Nothing is retried
+// stop makes the node stop, and records err if it is the first failure. A failure
+// comes from the driver, the applier or the snapshot worker. It counts also when
+// the node is stopping already: work that was under way then can still fail, and
+// whoever stopped the node must not take that for a clean end. Nothing is retried
 // or written afterwards.
 func (n *Node) stop(err error) {
-	n.stopOnce.Do(func() {
-		n.err = err
-		if err != nil {
+	if err != nil {
+		n.failOnce.Do(func() {
+			n.err = err
 			n.log.Error("fatal error, the node stops", "error", err)
-		}
-		close(n.stopping)
-	})
+		})
+	}
+	n.stopOnce.Do(func() { close(n.stopping) })
 }
 
 // Status returns the state after the last batch of the event loop.
@@ -316,7 +334,7 @@ func (n *Node) Propose(ctx context.Context, c kv.Command) (kv.Result, error) {
 	if !n.leads() {
 		return kv.Result{}, ErrNotLeader
 	}
-	if !n.slots.take() {
+	if !n.slots.take(len(data)) {
 		return kv.Result{}, ErrOverloaded
 	}
 	p := &proposal{data: data, slots: &n.slots, done: make(chan outcome, 1)}
@@ -356,6 +374,10 @@ func (n *Node) Barrier(ctx context.Context) error {
 	if !n.leads() {
 		return ErrNotLeader
 	}
+	if !n.reading.take(0) {
+		return ErrOverloaded
+	}
+	defer n.reading.give(0)
 	select {
 	case n.reads <- r:
 	default:

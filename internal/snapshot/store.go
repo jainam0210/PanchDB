@@ -76,10 +76,36 @@ func openStore(d vfs.FS, o Options) (Store, error) {
 			return nil, fmt.Errorf("verify newest snapshot: %w", err)
 		}
 	}
-	if err = s.syncDir(); err != nil {
-		return nil, err
+	if found && o.Sync != wal.SyncNever {
+		if err = s.renew(); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
+}
+
+// renew replaces the newest snapshot by a copy. If the last sync of the directory
+// failed in the process before, the name of the file is visible but not durable,
+// and another sync would report success without changing that. The log behind the
+// snapshot may be dropped soon, so the name has to be made again.
+func (s *store) renew() error {
+	p := s.latest.Position
+	s.next++
+	tmp := s.temp(s.next)
+	src, err := openRaw(s.fs, s.name(p))
+	if err != nil {
+		return err
+	}
+	f, err := s.fs.Create(tmp)
+	if err == nil {
+		_, err = io.Copy(f, src)
+		err = s.finishFile(f, err)
+	}
+	if err = errors.Join(err, src.Close()); err != nil {
+		return fmt.Errorf("renew newest snapshot: %w", err)
+	}
+	_, err = s.publish(tmp, p)
+	return err
 }
 
 func (s *store) Latest() (Info, bool) {
@@ -139,17 +165,19 @@ func (s *store) fail(op string, err error) error {
 	return s.stopped
 }
 
+// publish makes a synced temporary file current. It is verified under its
+// temporary name: a damaged file with a final name would block every later start,
+// although the older snapshot and the log are still complete.
 func (s *store) publish(tmp string, p wal.Position) (Info, error) {
-	name := s.name(p)
-	if err := s.fs.Rename(tmp, name); err != nil {
+	info, err := verify(s.fs, tmp, p)
+	if err != nil {
+		return Info{}, s.fail("read back", err)
+	}
+	if err := s.fs.Rename(tmp, s.name(p)); err != nil {
 		return Info{}, s.fail("rename", err)
 	}
 	if err := s.syncDir(); err != nil {
 		return Info{}, s.fail("sync directory", err)
-	}
-	info, err := verify(s.fs, name, p)
-	if err != nil {
-		return Info{}, s.fail("read back", err)
 	}
 	s.latest = info
 	return info, nil

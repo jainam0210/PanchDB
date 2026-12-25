@@ -68,11 +68,11 @@ func TestEarlyFlushPersisted(t *testing.T) {
 		if strings.HasPrefix(op, "sync wal/") {
 			syncs++
 		}
-		if op == "create meta.tmp" && syncs != 2 {
+		if op == "create meta.tmp" && syncs != 1 {
 			t.Fatal(d.calls)
 		}
 	}
-	if syncs != 2 || driver.LogBytes() == 0 {
+	if syncs != 1 || driver.LogBytes() == 0 {
 		t.Fatal(d.calls)
 	}
 }
@@ -117,13 +117,42 @@ func TestDriverPrunes(t *testing.T) {
 	}
 }
 
+// The older snapshot goes only after the log that it does not need any more. Either
+// order is safe, since the newest snapshot is durable before both. But the driver
+// promises this one, and then an older snapshot never exists without its log.
+func TestCompactBeforePrune(t *testing.T) {
+	d := newDisk()
+	l := openLog(t, d, logOptions())
+	for i := uint64(1); i <= 3; i++ {
+		must(t, l.Append([]raft.Entry{entry(i)}))
+	}
+	c := &script{status: raft.Status{LastIndex: 3, LastTerm: 1}, steps: []raft.Effects{{CompactTo: 2}}}
+	driver, s := setupDriver(t, d, c)
+	save(t, s, wal.Position{Index: 1, Term: 1})
+	save(t, s, wal.Position{Index: 2, Term: 1})
+	d.calls = nil
+	_, err := driver.Process([]raft.Event{raft.SnapshotTaken{Index: 2, Term: 1}})
+	must(t, err)
+	var removed []string
+	for _, op := range d.calls {
+		if name, ok := strings.CutPrefix(op, "remove "); ok {
+			removed = append(removed, strings.SplitN(name, "/", 2)[0])
+		}
+	}
+	if !slices.Equal(removed, []string{"wal", "wal", "snap"}) {
+		t.Fatalf("removals in %v; calls %v", removed, d.calls)
+	}
+}
+
 func TestDriverSyncFailure(t *testing.T) {
 	for _, target := range []string{"sync meta.tmp", "dir .", "header", "dir wal", "frame"} {
 		t.Run(target, func(t *testing.T) {
 			var stop int
 			for i := 0; i < 2; i++ {
 				d := newDisk()
-				c := &script{steps: []raft.Effects{{Meta: &raft.Meta{Term: 1}, Append: []raft.Entry{entry(1)}, Commit: 1, Send: []raft.Send{{Call: 1}}, Reads: []raft.ReadResult{{ID: 1}}, Proposals: []raft.ProposalResult{{ID: 1}}, RoleChange: &raft.RoleChange{Term: 1}}}}
+				// The second entry needs a new segment.
+				must(t, openLog(t, d, logOptions()).Append([]raft.Entry{entry(1)}))
+				c := &script{status: raft.Status{LastIndex: 1, LastTerm: 1}, steps: []raft.Effects{{Meta: &raft.Meta{Term: 1}, Append: []raft.Entry{entry(2)}, Commit: 2, Send: []raft.Send{{Call: 1}}, Reads: []raft.ReadResult{{ID: 1}}, Proposals: []raft.ProposalResult{{ID: 1}}, RoleChange: &raft.RoleChange{Term: 1}}}}
 				driver, _ := setupDriver(t, d, c)
 				d.calls = nil
 				d.stop, d.fault = stop, vfs.FaultError

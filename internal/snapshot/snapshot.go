@@ -4,9 +4,13 @@
 //
 // # Ordering rules (SPEC sections 6.5 and 7)
 //
-//   - A file is written under a temporary name, synced, renamed, the directory
-//     synced, and then read back and verified. Only after that is it reported
-//     as taken, and only after that may the log be compacted.
+//   - A file is written under a temporary name, synced, read back and verified,
+//     renamed, and the directory synced. Only after that is it reported as taken,
+//     and only after that may the log be compacted. A file with a final name was
+//     therefore complete once, so a damaged one is corruption.
+//   - Open replaces the newest snapshot by a verified copy. A sync of the
+//     directory may have failed before the restart, and then the name is visible
+//     but not durable, whatever a later sync reports.
 //   - A received snapshot becomes current (Install) before the log changes.
 //   - Older snapshots are removed (Prune) only after a newer one is current.
 //   - Temporary and staged files end in .tmp. They mean nothing after a crash,
@@ -56,7 +60,7 @@ type Store interface {
 	Latest() (Info, bool)
 
 	// Save writes a local snapshot of the state after applying pos and makes it
-	// current. It returns nil only after the file was read back and verified.
+	// current. The file is read back and verified before it gets its name.
 	// If a snapshot at or after pos is current, possibly installed meanwhile, it
 	// returns ErrOutdated, which is harmless.
 	Save(pos wal.Position, body io.WriterTo) (Info, error)
@@ -106,7 +110,8 @@ type Options struct {
 	Sync     wal.SyncMode
 }
 
-// Open removes temporary files, and loads and verifies the newest snapshot. A
+// Open removes temporary files, verifies the newest snapshot and makes it durable
+// again by copying it, which needs as much free space as the file takes. A
 // damaged newest snapshot matches ErrCorrupt and the node must not start: the
 // log before it may be gone, and falling back to an older one could hide that.
 func Open(fs vfs.FS, opts Options) (Store, error) {

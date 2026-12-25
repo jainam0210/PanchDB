@@ -401,6 +401,8 @@ func TestLargestMessages(t *testing.T) {
 	const big = 8<<20 - 2<<10
 	c := newCluster(t, 3, func(c *config.Config) {
 		c.Limits.ValueBytes, c.Limits.BatchBytes = big, 2*big
+		// The smallest value that the server accepts must have room for each of them.
+		c.Limits.PendingBytes = int64(2*big + 9*c.Limits.BatchOps + 22)
 		// Under the race detector, checksums and copies of 16 MiB take longer
 		// than the short election timeout of the other tests.
 		c.Timing.ElectionTimeoutMin, c.Timing.ElectionTimeoutMax = config.Duration(3*time.Second), config.Duration(4*time.Second)
@@ -458,6 +460,9 @@ func TestLimitsThatCannotWorkAreRefused(t *testing.T) {
 		func(l *config.Limits) { l.ValueBytes = 9 << 20 },
 		func(l *config.Limits) { l.BatchBytes = 16 << 20 },
 		func(l *config.Limits) { l.ValueBytes = 1 << 62 },
+		// The largest CAS has one key, two values and 31 bytes more. It would be
+		// refused as overload for ever.
+		func(l *config.Limits) { l.PendingBytes = int64(l.KeyBytes+2*l.ValueBytes+31) - 1 },
 	} {
 		bad := cfg
 		edit(&bad.Limits)

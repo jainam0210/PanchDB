@@ -150,17 +150,27 @@ func TestLogCrashes(t *testing.T) {
 	}
 }
 
+// The header and the name of a new segment are durable before its first frame.
+func TestNewSegmentOrder(t *testing.T) {
+	d := newDisk()
+	l := openLog(t, d, logOptions())
+	must(t, l.Append([]raft.Entry{entry(1)}))
+	d.calls = nil
+	must(t, l.Append([]raft.Entry{entry(2)}))
+	name := segmentName(t, d, 1)
+	if !slices.Equal(d.calls, []string{"create " + name, "write " + name, "sync " + name, "close " + name, "dir wal",
+		"open " + name, "write " + name, "sync " + name, "close " + name}) {
+		t.Fatal(d.calls)
+	}
+}
+
 func TestLogLookupsAndOrdering(t *testing.T) {
 	d := newDisk()
 	o := logOptions()
 	o.SegmentBytes = 0
 	l := openLog(t, d, o)
-	d.calls = nil
 	must(t, l.Append([]raft.Entry{entry(1), entry(2)}))
 	name := segmentName(t, d, 0)
-	if !slices.Equal(d.calls[:8], []string{"create " + name, "write " + name, "sync " + name, "close " + name, "dir wal", "open " + name, "write " + name, "sync " + name}) {
-		t.Fatal(d.calls)
-	}
 	if l.SizeBytes() != int64(len(d.read(t, name))) {
 		t.Fatal("size")
 	}
@@ -195,7 +205,13 @@ func damaged(t *testing.T, d *disk, kind string) wal.LogOptions {
 	var starts []int64
 	for i := uint64(1); i <= 3; i++ {
 		starts = append(starts, l.SizeBytes())
-		must(t, l.Append([]raft.Entry{entry(i)}))
+		e := entry(i)
+		if kind == "hidden" && i == 2 {
+			// The search after the damage reads 32 KiB at a time from the byte after
+			// the start of this frame. The next header lies across the first border.
+			e.Data = make([]byte, 32<<10-(starts[1]-starts[0]-int64(len(entry(1).Data))))
+		}
+		must(t, l.Append([]raft.Entry{e}))
 	}
 	name := segmentName(t, d, 0)
 	b := d.read(t, name)
@@ -211,7 +227,10 @@ func damaged(t *testing.T, d *disk, kind string) wal.LogOptions {
 	case "final payload", "penultimate":
 		b[len(b)-1] ^= 1
 	case "hidden":
-		b = append(make([]byte, 32767), b[starts[2]:]...)
+		if starts[2]-starts[1] != 32<<10 {
+			t.Fatal("fixture", starts)
+		}
+		b[starts[1]+4] ^= 1
 	}
 	d.put(t, name, b)
 	if kind == "penultimate" || kind == "unfinished" {
@@ -323,6 +342,11 @@ func TestRemovalOrder(t *testing.T) {
 				names = names[:3]
 			}
 			var want []string
+			if op == "reset" {
+				// The new segment is durable before the first old one goes.
+				next := segmentName(t, d, 0)
+				want = []string{"create " + next, "write " + next, "sync " + next, "close " + next, "dir wal"}
+			}
 			for _, name := range names {
 				want = append(want, "remove "+name, "dir wal")
 			}

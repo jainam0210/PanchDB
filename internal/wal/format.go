@@ -2,6 +2,7 @@ package wal
 
 import (
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 
 	"github.com/jainam0210/PanchDB/internal/raft"
@@ -11,7 +12,7 @@ const (
 	metaMagic    = "PMT1"
 	segmentMagic = "PSEG"
 	frameMagic   = "PFR1"
-	version      = 1
+	version      = 2
 	metaSize     = 4 + 8 + 8 + 4
 	segmentSize  = 4 + 4 + 8 + 8 + 8 + 4
 	frameSize    = 4 + 4 + 8 + 4 + 4 + 4
@@ -28,6 +29,22 @@ func checksum(b []byte) uint32 { return crc32.Checksum(b, crcTable) }
 
 func checked(b []byte, magic string, size int) bool {
 	return len(b) == size && string(b[:4]) == magic && checksum(b[:size-4]) == le.Uint32(b[size-4:])
+}
+
+// place is where a frame starts. The checksum of its header covers the place, so
+// that a frame is valid only there. The bytes of a frame can also be part of a
+// value, and recovery must not take such a copy for a frame of the log. The place
+// is not stored: the reader knows it.
+type place struct {
+	segment uint64
+	offset  int64
+}
+
+func (p place) checksum(header []byte) uint32 {
+	var b [16]byte
+	le.PutUint64(b[:], p.segment)
+	le.PutUint64(b[8:], uint64(p.offset))
+	return crc32.Update(checksum(header), crcTable, b[:])
 }
 
 func encodeMeta(m raft.Meta) []byte {
@@ -52,17 +69,26 @@ func segmentHeader(seq uint64, prev Position) []byte {
 }
 
 func decodeSegment(b []byte) (uint64, Position, error) {
-	if !checked(b, segmentMagic, segmentSize) || le.Uint32(b[4:]) != version {
+	if !checked(b, segmentMagic, segmentSize) {
 		return 0, Position{}, ErrCorrupt
+	}
+	// The header is intact, so this is another version and not damage.
+	if v := le.Uint32(b[4:]); v != version {
+		return 0, Position{}, fmt.Errorf("%w: found %d, this build reads only %d", ErrVersion, v, version)
 	}
 	return le.Uint64(b[8:]), Position{le.Uint64(b[16:]), le.Uint64(b[24:])}, nil
 }
 
-func encodeFrame(es []raft.Entry) []byte {
-	size := frameSize
+func frameBytes(es []raft.Entry) int64 {
+	size := int64(frameSize)
 	for _, e := range es {
-		size += entrySize + len(e.Data)
+		size += entrySize + int64(len(e.Data))
 	}
+	return size
+}
+
+func encodeFrame(es []raft.Entry, at place) []byte {
+	size := int(frameBytes(es))
 	b := make([]byte, frameSize, size)
 	for _, e := range es {
 		b = le.AppendUint32(b, uint32(entrySize-4+len(e.Data)))
@@ -76,12 +102,12 @@ func encodeFrame(es []raft.Entry) []byte {
 	le.PutUint64(b[8:], es[0].Index)
 	le.PutUint32(b[16:], uint32(len(es)))
 	le.PutUint32(b[20:], checksum(b[frameSize:]))
-	le.PutUint32(b[24:], checksum(b[:24]))
+	le.PutUint32(b[24:], at.checksum(b[:24]))
 	return b
 }
 
-func payloadSize(h []byte) (int, error) {
-	if !checked(h, frameMagic, frameSize) {
+func payloadSize(h []byte, at place) (int, error) {
+	if len(h) != frameSize || string(h[:4]) != frameMagic || at.checksum(h[:24]) != le.Uint32(h[24:]) {
 		return 0, ErrCorrupt
 	}
 	n, count := le.Uint32(h[4:]), le.Uint32(h[16:])
@@ -95,8 +121,8 @@ func validEntry(e raft.Entry) bool {
 	return e.Index != 0 && (e.Type == raft.EntryCommand || (e.Type == raft.EntryNoOp && len(e.Data) == 0))
 }
 
-func decodeFrame(h, b []byte) ([]raft.Entry, error) {
-	n, err := payloadSize(h)
+func decodeFrame(h, b []byte, at place) ([]raft.Entry, error) {
+	n, err := payloadSize(h, at)
 	if err != nil || n != len(b) || checksum(b) != le.Uint32(h[20:]) {
 		return nil, ErrCorrupt
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/jainam0210/PanchDB/internal/raft"
 	"github.com/jainam0210/PanchDB/internal/snapshot"
 	"github.com/jainam0210/PanchDB/internal/vfs"
+	"github.com/jainam0210/PanchDB/internal/wal"
 )
 
 type id = raft.NodeID
@@ -62,7 +63,11 @@ type member struct {
 	state       view
 	failed      bool
 	initialized bool
-	fault       vfs.Injector
+	// recovering is true while the node opens its storage.
+	recovering bool
+	// lost is set for the one refusal to start that is not a bug: see refused.
+	lost  bool
+	fault vfs.Injector
 	// A stalled node gets nothing until it resumes. Then the driver gets all
 	// that arrived as one batch, with the missed ticks collapsed into one.
 	stalled bool
@@ -110,6 +115,10 @@ type totals struct {
 	PowerLosses, ProcessCrashes, DiskErrors               int
 	Restarts, TornTails, Truncations, Snapshots, Installs int
 	Batches, Reads, FailedReads, Writes, Retried          int
+	// Faults that hit a truncation, and faults in recovery by the kind of call.
+	TruncateFaults, RecoveryCreates, RecoveryWrites, RecoveryRenames int
+	// Refusals counts the nodes that stay down, see refused.
+	Refusals int
 	// Returns counts elections won by a node that had led before, with another
 	// leader in between. LateReplies counts replies to a request of an earlier
 	// term that reached a node which leads again.
@@ -171,6 +180,9 @@ func (c *cluster) start(m *member, keep bool) error {
 	if m.live != nil {
 		return fmt.Errorf("restart of live node %d", m.id)
 	}
+	if m.lost {
+		return nil
+	}
 	opts := node.StorageOptions{Dir: "data", ClusterID: "sim", NodeID: m.id, SegmentBytes: c.settings.segment, MaxSnapshotBytes: 64 << 20}
 	if m.run == 0 {
 		opts.Init = node.InitNew
@@ -193,14 +205,18 @@ func (c *cluster) start(m *member, keep bool) error {
 	}
 	m.run++
 	m.failed = false
+	m.recovering = true
 	m.fs.SetInjector(func(op vfs.Op) vfs.Fault {
 		var f vfs.Fault
 		if m.fault != nil {
 			f = m.fault(op)
 		}
-		if f == vfs.FaultError {
+		if f == vfs.FaultError || f == vfs.FaultErrorKept {
 			m.failed = true
 			c.totals.DiskErrors++
+		}
+		if f != vfs.FaultNone {
+			c.totals.hit(op.Kind, m.recovering)
 		}
 		c.log("fs %d/%d #%d kind=%d %s %s len=%d fault=%d", m.id, m.run, op.N, op.Kind, op.Name, op.NewName, op.Len, f)
 		return f
@@ -213,7 +229,15 @@ func (c *cluster) start(m *member, keep bool) error {
 	}
 	var err error
 	m.live, err = c.open(m.fs, cfg, opts)
+	m.recovering = false
 	if err != nil {
+		if refused(m.fs, err) {
+			c.log("node %d stays down: %v", m.id, err)
+			c.totals.Refusals++
+			m.lost = true
+			c.stop(m)
+			return nil
+		}
 		return c.failure(m, err)
 	}
 	m.initialized = true
@@ -229,6 +253,32 @@ func (c *cluster) start(m *member, keep bool) error {
 	c.tick(m, m.run)
 	return nil
 }
+
+// refused reports whether a node may refuse to start for good. If the directory
+// sync after the removal of a truncated segment fails, a later power loss can bring
+// the segment back, where it contradicts the log. Recovery cannot tell this from
+// corruption (SPEC section 6.6). The filesystem has to confirm that a segment came
+// back. Every other refusal is a bug.
+func refused(fs vfs.CrashFS, err error) bool {
+	return errors.Is(err, wal.ErrCorrupt) &&
+		slices.ContainsFunc(fs.Undead(), func(name string) bool { return strings.HasSuffix(name, ".seg") })
+}
+
+// hit counts a fault by what it interrupted.
+func (t *totals) hit(kind vfs.OpKind, recovering bool) {
+	switch {
+	case kind == vfs.OpTruncate:
+		t.TruncateFaults++
+	case !recovering:
+	case kind == vfs.OpCreate:
+		t.RecoveryCreates++
+	case kind == vfs.OpWrite:
+		t.RecoveryWrites++
+	case kind == vfs.OpRename:
+		t.RecoveryRenames++
+	}
+}
+
 func (c *cluster) tick(m *member, run uint64) {
 	c.after(m.tick, fmt.Sprintf("tick %d/%d", m.id, run), func() error {
 		if m.run != run || m.live == nil {

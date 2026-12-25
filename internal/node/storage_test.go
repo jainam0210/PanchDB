@@ -1,7 +1,9 @@
 package node
 
 import (
+	"encoding/binary"
 	"errors"
+	"hash/crc32"
 	"math/rand/v2"
 	"reflect"
 	"strings"
@@ -133,6 +135,24 @@ func TestIdentity(t *testing.T) {
 		if _, err := OpenStorage(d, bad); err == nil {
 			t.Fatal("accepted incomplete identity")
 		}
+	}
+	if !sameFiles(before, dataFiles(t, d)) {
+		t.Fatal("refusal changed files")
+	}
+}
+
+// A directory of an earlier format is refused before anything else is read or
+// changed, with a message that says what is wrong.
+func TestOlderFormat(t *testing.T) {
+	d, _ := usedNode(t)
+	b := d.read(t, "data/IDENTITY")
+	b[4] = 1
+	binary.LittleEndian.PutUint32(b[len(b)-4:], crc32.Checksum(b[:len(b)-4], castagnoli))
+	d.put(t, "data/IDENTITY", b)
+	before := dataFiles(t, d)
+	_, err := OpenStorage(d, storageOptions(InitIfEmpty))
+	if !errors.Is(err, ErrWrongIdentity) || !strings.Contains(err.Error(), "found format version 1, but this build reads only version 2") {
+		t.Fatal(err)
 	}
 	if !sameFiles(before, dataFiles(t, d)) {
 		t.Fatal("refusal changed files")

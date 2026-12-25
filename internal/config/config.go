@@ -76,6 +76,9 @@ type Limits struct {
 	BatchOps         int `yaml:"batch_ops"`
 	BatchBytes       int `yaml:"batch_bytes"`
 	PendingProposals int `yaml:"pending_proposals"`
+	// PendingBytes bounds the commands of the pending proposals together. It must
+	// have room for the largest one that the other limits allow.
+	PendingBytes int64 `yaml:"pending_bytes"`
 	// GroupCommitEvents is the most events that share one fsync. 1 turns group
 	// commit off.
 	GroupCommitEvents int `yaml:"group_commit_events"`
@@ -123,7 +126,7 @@ func Default() Config {
 		Limits: Limits{
 			KeyBytes: l.MaxKeyBytes, ValueBytes: l.MaxValueBytes,
 			BatchOps: l.MaxBatchOps, BatchBytes: l.MaxBatchBytes,
-			PendingProposals: 4096, GroupCommitEvents: 1024,
+			PendingProposals: 4096, PendingBytes: 64 << 20, GroupCommitEvents: 1024,
 		},
 		Sync: SyncAlways,
 	}
@@ -228,12 +231,12 @@ func (c Config) Validate() error {
 	}
 	for _, l := range []struct {
 		name string
-		v    int
+		v    int64
 	}{
-		{"key_bytes", c.Limits.KeyBytes}, {"value_bytes", c.Limits.ValueBytes},
-		{"batch_ops", c.Limits.BatchOps}, {"batch_bytes", c.Limits.BatchBytes},
-		{"pending_proposals", c.Limits.PendingProposals},
-		{"group_commit_events", c.Limits.GroupCommitEvents},
+		{"key_bytes", int64(c.Limits.KeyBytes)}, {"value_bytes", int64(c.Limits.ValueBytes)},
+		{"batch_ops", int64(c.Limits.BatchOps)}, {"batch_bytes", int64(c.Limits.BatchBytes)},
+		{"pending_proposals", int64(c.Limits.PendingProposals)}, {"pending_bytes", c.Limits.PendingBytes},
+		{"group_commit_events", int64(c.Limits.GroupCommitEvents)},
 	} {
 		if l.v <= 0 {
 			bad("limits: %s must be positive", l.name)

@@ -146,7 +146,7 @@ func (c *cluster) start(id raft.NodeID) *Node {
 		Storage: StorageOptions{Dir: "data", ClusterID: "test", NodeID: id, Init: InitIfEmpty},
 		Raft: raft.Config{ID: id, Peers: peers, ElectionTicksMin: 25, ElectionTicksMax: 50, HeartbeatTicks: 5,
 			MaxBatchBytes: 1 << 20, MaxBatchEntries: 1024, MaxPendingReads: 1024, SnapshotTail: 5},
-		Tick: 4 * time.Millisecond, GroupCommitEvents: 1024, PendingProposals: 1024,
+		Tick: 4 * time.Millisecond, GroupCommitEvents: 1024, PendingProposals: 1024, PendingBytes: 64 << 20,
 		SnapshotEntries: 1 << 40, SnapshotBytes: 1 << 40,
 	}
 	if c.edit != nil {
@@ -527,7 +527,7 @@ func TestEmptyTornTailIsReported(t *testing.T) {
 			FS: d, Storage: StorageOptions{Dir: "data", ClusterID: "test", NodeID: 1, Init: InitIfEmpty},
 			Raft: raft.Config{ID: 1, ElectionTicksMin: 25, ElectionTicksMax: 50, HeartbeatTicks: 5,
 				MaxBatchBytes: 1 << 20, MaxBatchEntries: 1024, MaxPendingReads: 1024, SnapshotTail: 5},
-			Tick: time.Second, GroupCommitEvents: 1, PendingProposals: 1, SnapshotEntries: 1, SnapshotBytes: 1, Metrics: m,
+			Tick: time.Second, GroupCommitEvents: 1, PendingProposals: 1, PendingBytes: 1, SnapshotEntries: 1, SnapshotBytes: 1, Metrics: m,
 		})
 		must(t, err)
 		must(t, n.Stop())
@@ -536,7 +536,7 @@ func TestEmptyTornTailIsReported(t *testing.T) {
 	if m.torn.Load() != 0 {
 		t.Fatal("a clean start reported a torn tail")
 	}
-	f, err := d.Create(fmt.Sprintf("data/wal/%020d-%020d.seg", 1, 1))
+	f, err := d.Create(fmt.Sprintf("data/wal/%020d-%020d.seg", 2, 1))
 	must(t, err)
 	must(t, errors.Join(f.Close(), d.SyncDir("data/wal")))
 	open()
@@ -631,7 +631,7 @@ func TestStopWithoutStart(t *testing.T) {
 		n, err := Open(Options{
 			FS: fs, Storage: StorageOptions{Dir: "data", ClusterID: "test", NodeID: 1, Init: InitIfEmpty},
 			Raft: raft.Config{ID: 1, ElectionTicksMin: 5, ElectionTicksMax: 10, HeartbeatTicks: 1, MaxBatchBytes: 1, MaxBatchEntries: 1, MaxPendingReads: 1},
-			Tick: time.Second, GroupCommitEvents: 1, PendingProposals: 1, SnapshotEntries: 1, SnapshotBytes: 1,
+			Tick: time.Second, GroupCommitEvents: 1, PendingProposals: 1, PendingBytes: 1, SnapshotEntries: 1, SnapshotBytes: 1,
 		})
 		must(t, err)
 		must(t, n.Stop())
@@ -717,12 +717,12 @@ func TestShutdownRaces(t *testing.T) {
 
 func TestWaiters(t *testing.T) {
 	var s slots
-	s.max = 10
+	s.max, s.maxBytes = 10, 100
 	add := func(w *waiters, index, term uint64) *proposal {
-		if !s.take() {
+		p := &proposal{data: []byte("ten bytes."), slots: &s, done: make(chan outcome, 1)}
+		if !s.take(len(p.data)) {
 			t.Fatal("no slot")
 		}
-		p := &proposal{slots: &s, done: make(chan outcome, 1)}
 		w.add(index, term, p)
 		return p
 	}
@@ -752,8 +752,8 @@ func TestWaiters(t *testing.T) {
 			t.Errorf("waiter %d ended as %v, want %v", i, got, x.want)
 		}
 	}
-	if s.used.Load() != 1 || len(w.byIndex) != 1 {
-		t.Errorf("%d slots and %d indexes are in use, want 1 and 1", s.used.Load(), len(w.byIndex))
+	if used, bytes := s.inUse(); used != 1 || bytes != 10 || len(w.byIndex) != 1 {
+		t.Errorf("%d slots, %d bytes and %d indexes are in use, want 1, 10 and 1", used, bytes, len(w.byIndex))
 	}
 }
 

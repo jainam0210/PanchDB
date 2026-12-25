@@ -28,8 +28,10 @@ type logStore struct {
 	opts     LogOptions
 	segments []*segment
 	entries  []raft.Entry
-	prev     Position
-	failed   bool
+	// leftovers are segments that recovery found to be obsolete.
+	leftovers []string
+	prev      Position
+	failed    bool
 }
 
 func (l *logStore) Close() error { l.failed = true; return nil }
@@ -115,35 +117,17 @@ func (l *logStore) Append(es []raft.Entry) error {
 }
 
 func (l *logStore) appendFrame(es []raft.Entry) error {
-	b := encodeFrame(es)
-	var s *segment
-	if n := len(l.segments); n > 0 {
-		s = l.segments[n-1]
-	}
+	s := l.segments[len(l.segments)-1]
 	// The previous frame was synced and closed before this call. A single
 	// frame can exceed the rotation target, but never the format limit.
-	if s == nil || len(s.frames) > 0 && s.size+int64(len(b)) > l.opts.SegmentBytes {
-		seq := uint64(1)
-		if s != nil {
-			seq = s.seq + 1
-		}
-		if seq == 0 {
-			return errors.New("segment sequence exhausted")
-		}
-		s = &segment{seq: seq, prev: l.Bounds().Last, size: segmentSize,
-			name: path.Join(l.opts.Dir, fmt.Sprintf("%020d-%020d.seg", seq, es[0].Index))}
-		f, err := l.fs.Create(s.name)
-		if err != nil {
-			return err
-		}
-		if err = errors.Join(l.writeSync(f, segmentHeader(seq, s.prev)), f.Close()); err != nil {
-			return err
-		}
-		if err = l.syncDir(l.opts.Dir); err != nil {
+	if len(s.frames) > 0 && s.size+frameBytes(es) > l.opts.SegmentBytes {
+		var err error
+		if s, err = l.createSegment(l.opts.Dir, s.seq+1, l.Bounds().Last); err != nil {
 			return err
 		}
 		l.segments = append(l.segments, s)
 	}
+	b := encodeFrame(es, place{s.seq, s.size})
 	f, err := l.fs.OpenAppend(s.name)
 	if err != nil {
 		return err
@@ -157,23 +141,50 @@ func (l *logStore) appendFrame(es []raft.Entry) error {
 	return nil
 }
 
-func (l *logStore) writeSync(f vfs.File, b []byte) error {
+func segmentName(seq uint64, prev Position) string {
+	return fmt.Sprintf("%020d-%020d.seg", seq, prev.Index+1)
+}
+
+// createSegment makes an empty segment. Its header and its name are durable when
+// it returns.
+func (d disk) createSegment(dir string, seq uint64, prev Position) (*segment, error) {
+	if seq == 0 {
+		return nil, errors.New("segment sequence exhausted")
+	}
+	s := &segment{name: path.Join(dir, segmentName(seq, prev)), seq: seq, prev: prev, size: segmentSize}
+	f, err := d.fs.Create(s.name)
+	if err != nil {
+		return nil, err
+	}
+	if err = errors.Join(d.writeSync(f, segmentHeader(seq, prev)), f.Close()); err != nil {
+		return nil, err
+	}
+	return s, d.syncDir(dir)
+}
+
+func (d disk) writeSync(f vfs.File, b []byte) error {
 	if _, err := f.Write(b); err != nil {
 		return err
 	}
-	return l.sync(f)
+	return d.sync(f)
 }
 
 func (l *logStore) Reset(pos Position) error {
 	if l.failed {
 		return ErrFailed
 	}
-	for _, s := range slices.Backward(l.segments) {
-		if err := l.remove(s.name); err != nil {
+	// The new segment comes first, so that there is always one. From then on the
+	// old ones are leftovers to recovery, in whatever number they survive.
+	s, err := l.createSegment(l.opts.Dir, l.segments[len(l.segments)-1].seq+1, pos)
+	if err != nil {
+		return l.fail("reset", err)
+	}
+	for _, old := range slices.Backward(l.segments) {
+		if err := l.remove(old.name); err != nil {
 			return l.fail("reset", err)
 		}
 	}
-	l.segments = nil
+	l.segments = []*segment{s}
 	l.entries = nil
 	l.prev = pos
 	return nil
@@ -216,7 +227,7 @@ func (l *logStore) TruncateFrom(index uint64) error {
 		if last < index {
 			break
 		}
-		if s.prev.Index >= index-1 {
+		if i > 0 && s.prev.Index >= index-1 {
 			last = s.prev.Index
 			if err := l.remove(s.name); err != nil {
 				return l.fail("truncate", err)
@@ -250,7 +261,7 @@ func (l *logStore) cut(s *segment, index uint64) error {
 		return nil
 	}
 	retained := l.entries[boundary.first-l.prev.Index-1 : index-l.prev.Index-1]
-	tail := encodeFrame(retained)
+	tail := encodeFrame(retained, place{s.seq, boundary.offset})
 	// Never tear the retained prefix by changing a frame header in place.
 	// Rebuild under a temporary name with a sync between every frame.
 	err := l.replace(s.name, func(f vfs.File) error {
@@ -259,7 +270,7 @@ func (l *logStore) cut(s *segment, index uint64) error {
 		}
 		for j, fr := range s.frames[:i] {
 			es := l.entries[fr.first-l.prev.Index-1 : s.frames[j+1].first-l.prev.Index-1]
-			if err := l.writeSync(f, encodeFrame(es)); err != nil {
+			if err := l.writeSync(f, encodeFrame(es, place{s.seq, fr.offset})); err != nil {
 				return err
 			}
 		}

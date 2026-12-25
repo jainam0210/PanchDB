@@ -315,29 +315,194 @@ func TestEveryCallInjectable(t *testing.T) {
 	}
 }
 
-func TestFailedSyncLosesSuccessfulWrite(t *testing.T) {
+// failOnce lets the next call of a kind fail.
+func failOnce(m CrashFS, kind OpKind, fault Fault) {
+	m.SetInjector(func(op Op) Fault {
+		if op.Kind != kind {
+			return FaultNone
+		}
+		m.(*memory).inject = nil // the injector runs under the lock
+		return fault
+	})
+}
+
+// After a failed sync the data may still be readable, in this process and in the
+// next one. Either way no later sync makes it durable, not even one that also
+// writes something new. Violating the caller rule here shows why it exists.
+func TestFailedFileSync(t *testing.T) {
+	for _, tc := range []struct {
+		fault                Fault
+		visible, later, full string
+	}{
+		{FaultError, "durable", "durable", "durable+"},
+		{FaultErrorKept, "durablepending", "durable", "durable\x00\x00\x00\x00\x00\x00\x00+"},
+	} {
+		for _, killed := range []bool{false, true} {
+			m := NewMemory()
+			f := create(t, m, "log", "durable")
+			must(t, m.SyncDir("."))
+			write(t, f, "pending")
+			if read(t, f) != "durablepending" {
+				t.Fatal("write did not reach cache")
+			}
+			failOnce(m, OpSync, tc.fault)
+			if err := f.Sync(); !errors.Is(err, errInjected) {
+				t.Fatalf("expected failed sync, got %v", err)
+			}
+			if killed {
+				m.Crash()
+				var err error
+				m, err = m.RestartKeepAll()
+				must(t, err)
+				f, err = m.OpenAppend("log")
+				must(t, err)
+			}
+			if got := read(t, f); got != tc.visible {
+				t.Fatalf("fault %d: visible %q", tc.fault, got)
+			}
+			must(t, f.Sync())
+			lost := func(want string) {
+				t.Helper()
+				for seed := range uint64(32) {
+					if got := contents(t, restart(t, m, seed), "log"); got != want {
+						t.Fatalf("fault %d, killed %t, seed %d: %q after a power loss, want %q", tc.fault, killed, seed, got, want)
+					}
+				}
+			}
+			m.(*memory).crashed = true
+			lost(tc.later)
+			m.(*memory).crashed = false
+			write(t, f, "+")
+			must(t, f.Sync())
+			m.Crash()
+			lost(tc.full)
+		}
+	}
+}
+
+// A truncation can be lost in the same way.
+func TestFailedSyncOfTruncation(t *testing.T) {
 	m := NewMemory()
 	f := create(t, m, "log", "durable")
 	must(t, m.SyncDir("."))
-	write(t, f, "pending")
-	if read(t, f) != "durablepending" {
-		t.Fatal("write did not reach cache")
+	must(t, f.Truncate(3))
+	failOnce(m, OpSync, FaultErrorKept)
+	if f.Sync() == nil || read(t, f) != "dur" {
+		t.Fatal("fixture")
 	}
-	m.SetInjector(func(op Op) Fault {
-		if op.Kind == OpSync {
-			return FaultError
-		}
-		return FaultNone
-	})
-	if err := f.Sync(); !errors.Is(err, errInjected) {
-		t.Fatalf("expected failed sync, got %v", err)
-	}
-	// Deliberately violate the caller rule to demonstrate why retrying is unsafe.
-	m.SetInjector(nil)
 	must(t, f.Sync())
 	m.Crash()
-	if contents(t, restart(t, m, 42), "log") != "durable" {
-		t.Fatal("seed 42 retry restored lost data")
+	if got := contents(t, restart(t, m, 1), "log"); got != "durable" {
+		t.Fatal(got)
+	}
+}
+
+func TestFailedDirectorySync(t *testing.T) {
+	names := func(m FS) string {
+		return contents(t, m, "new") + " " + contents(t, m, "gone") + " " + contents(t, m, "a") + " " + contents(t, m, "b")
+	}
+	const before, after = "<missing> gone a b", "new <missing> <missing> a"
+	for _, tc := range []struct {
+		fault   Fault
+		visible string
+		undead  []string
+	}{{FaultError, before, nil}, {FaultErrorKept, after, []string{"d/a", "d/gone"}}} {
+		for _, killed := range []bool{false, true} {
+			top := NewMemory()
+			must(t, top.MkdirAll("d"))
+			must(t, top.SyncDir("."))
+			m := prefixed{top}
+			for _, name := range []string{"gone", "a", "b"} {
+				create(t, m, name, name)
+			}
+			must(t, m.SyncDir("."))
+			create(t, m, "new", "new")
+			must(t, m.Remove("gone"))
+			must(t, m.Rename("a", "b"))
+			failOnce(top, OpSyncDir, tc.fault)
+			if err := m.SyncDir("."); !errors.Is(err, errInjected) {
+				t.Fatal(err)
+			}
+			if killed {
+				top.Crash()
+				var err error
+				top, err = top.RestartKeepAll()
+				must(t, err)
+				m = prefixed{top}
+			}
+			if got := names(m); got != tc.visible {
+				t.Fatalf("fault %d: visible %q", tc.fault, got)
+			}
+			create(t, m, "other", "other")
+			must(t, m.SyncDir("."))
+			top.Crash()
+			for seed := range uint64(32) {
+				r := restart(t, top, seed)
+				if got := names(prefixed{r}) + " " + contents(t, prefixed{r}, "other"); got != before+" other" {
+					t.Fatalf("fault %d, killed %t, seed %d: %q after a power loss", tc.fault, killed, seed, got)
+				}
+				if got := r.Undead(); !slices.Equal(got, tc.undead) {
+					t.Fatalf("fault %d: back from the dead %v, want %v", tc.fault, got, tc.undead)
+				}
+			}
+		}
+	}
+}
+
+// Changing a name again after the failure is a new change, and it can be synced.
+func TestNameIsMadeDurableByANewChange(t *testing.T) {
+	m := NewMemory()
+	create(t, m, "file", "old")
+	must(t, m.SyncDir("."))
+	for _, name := range []string{"tmp1", "tmp2"} {
+		create(t, m, name, name)
+		must(t, m.Rename(name, "file"))
+		if name == "tmp1" {
+			failOnce(m, OpSyncDir, FaultErrorKept)
+			if m.SyncDir(".") == nil {
+				t.Fatal("no fault")
+			}
+		}
+	}
+	must(t, m.SyncDir("."))
+	m.Crash()
+	for seed := range uint64(32) {
+		if got := contents(t, restart(t, m, seed), "file"); got != "tmp2" {
+			t.Fatal(seed, got)
+		}
+	}
+}
+
+// prefixed moves every name into the directory d.
+type prefixed struct{ CrashFS }
+
+func (p prefixed) Create(name string) (File, error) { return p.CrashFS.Create("d/" + name) }
+func (p prefixed) Open(name string) (File, error)   { return p.CrashFS.Open("d/" + name) }
+func (p prefixed) Remove(name string) error         { return p.CrashFS.Remove("d/" + name) }
+func (p prefixed) Rename(a, b string) error         { return p.CrashFS.Rename("d/"+a, "d/"+b) }
+func (p prefixed) SyncDir(string) error             { return p.CrashFS.SyncDir("d") }
+
+// A crash in the middle of a sync leaves some of the data durable and not all of
+// it, on every restart. Without this, no simulation would tear a synced write.
+func TestCrashDuringSyncTears(t *testing.T) {
+	m := NewMemory()
+	f := create(t, m, "log", "ok")
+	must(t, m.SyncDir("."))
+	write(t, f, "12345678")
+	failOnce(m, OpSync, FaultCrashDuring)
+	if err := f.Sync(); err != ErrCrashed {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for seed := range uint64(64) {
+		got := contents(t, restart(t, m, seed), "log")
+		if len(got) < 6 || got[:6] != "ok1234" {
+			t.Fatalf("seed %d lost what the sync had written: %q", seed, got)
+		}
+		seen[got] = true
+	}
+	if !seen["ok1234"] {
+		t.Fatal("seeds 0..63 never left the data torn in the middle")
 	}
 }
 

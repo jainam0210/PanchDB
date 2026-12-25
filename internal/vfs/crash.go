@@ -45,8 +45,8 @@ const (
 	// FaultNone lets the call run.
 	FaultNone Fault = iota
 	// FaultError fails the call without a crash. A failed write may have
-	// written a prefix. After a failed sync, the unsynced data may be lost even
-	// if a later sync succeeds.
+	// written a prefix. After a failed sync of a file or directory, the changes
+	// it was for are gone, as if the kernel had dropped them.
 	FaultError
 	// FaultCrashBefore crashes before the call has any effect.
 	FaultCrashBefore
@@ -57,6 +57,11 @@ const (
 	// FaultCrashAfter crashes after the call took full effect but before its
 	// caller learns so.
 	FaultCrashAfter
+	// FaultErrorKept is FaultError, but after a failed sync the changes stay
+	// visible, also to the next process. They are not durable, and no later sync
+	// makes them so, even one that succeeds: the kernel has marked them clean.
+	// Only writing the data again, or changing the name again, helps.
+	FaultErrorKept
 )
 
 // Injector decides the fate of each call. It runs synchronously inside the
@@ -95,4 +100,8 @@ type CrashFS interface {
 	// RestartKeepAll is Restart after a process crash, such as kill -9, where
 	// the page cache survives: nothing unsynced is lost.
 	RestartKeepAll() (CrashFS, error)
+	// Undead returns the names that exist because a power loss brought them back:
+	// they were removed, the sync of the removal failed, and nothing made the
+	// removal durable before the power loss.
+	Undead() []string
 }

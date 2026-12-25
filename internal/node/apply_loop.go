@@ -92,7 +92,12 @@ type snapshotResult struct {
 	err  error
 }
 
-type snapshotRequest struct{ done chan snapshotResult }
+// savePoint is one snapshot that callers wait for. They share it, so a caller that
+// gives up leaves nothing behind, however long the disk takes.
+type savePoint struct {
+	done   chan struct{} // closed when result is set
+	result snapshotResult
+}
 
 // snapshotter is the applier's part of taking snapshots. One is saved at a time.
 type snapshotter struct {
@@ -107,9 +112,11 @@ type snapshotter struct {
 	}
 	saving bool
 	saved  chan error // from the worker; the error is fatal
-	// serving wait for the save under way. waiting came later and need a new one.
-	serving []*snapshotRequest
-	waiting []*snapshotRequest
+	// serving is what the save under way answers, if anybody asked. waiting is for
+	// callers that came after it began. Its image is older than their call, so
+	// they need the next one.
+	serving *savePoint
+	waiting *savePoint
 	last    snapshotResult
 }
 
@@ -118,7 +125,7 @@ func (n *Node) runApplier() {
 	defer func() {
 		if s.saving {
 			if err := <-s.saved; err != nil { // join the worker
-				n.log.Error("the last snapshot failed", "error", err)
+				n.stop(err)
 			}
 		}
 	}()
@@ -139,8 +146,11 @@ func (n *Node) runApplier() {
 			}
 			n.queue.applied(step)
 			s.startIfDue()
-		case r := <-n.manual:
-			s.waiting = append(s.waiting, r)
+		case reply := <-n.manual:
+			if s.waiting == nil {
+				s.waiting = &savePoint{done: make(chan struct{})}
+			}
+			reply <- s.waiting // has room for it
 			s.startIfDue()
 		case err := <-s.saved:
 			s.finished(err)
@@ -191,7 +201,7 @@ func (n *Node) applyStep(step applyStep, s *snapshotter) error {
 // startIfDue starts a snapshot if a threshold is reached or somebody asked.
 func (s *snapshotter) startIfDue() {
 	due := s.since.entries >= s.n.opts.SnapshotEntries || s.since.bytes >= s.n.opts.SnapshotBytes
-	if s.saving || !due && len(s.waiting) == 0 {
+	if s.saving || !due && s.waiting == nil {
 		return
 	}
 	n := s.n
@@ -246,9 +256,10 @@ func (s *snapshotter) finished(err error) {
 	s.answer(&s.serving, snapshotResult{info: s.last.info, err: err})
 }
 
-func (s *snapshotter) answer(to *[]*snapshotRequest, r snapshotResult) {
-	for _, q := range *to {
-		q.done <- r
+func (s *snapshotter) answer(to **savePoint, r snapshotResult) {
+	if p := *to; p != nil {
+		p.result = r
+		close(p.done)
 	}
 	*to = nil
 }
@@ -256,20 +267,29 @@ func (s *snapshotter) answer(to *[]*snapshotRequest, r snapshotResult) {
 // Snapshot takes a snapshot of at least the state applied now, and returns once
 // it is durable and verified.
 func (n *Node) Snapshot(ctx context.Context) (snapshot.Info, error) {
-	q := &snapshotRequest{done: make(chan snapshotResult, 1)}
+	p, err := n.nextSavePoint(ctx)
+	if err != nil {
+		return snapshot.Info{}, err
+	}
 	select {
-	case n.manual <- q:
+	case <-p.done:
+		return p.result.info, p.result.err
 	case <-ctx.Done():
 		return snapshot.Info{}, ctx.Err()
 	case <-n.stopping:
 		return snapshot.Info{}, ErrShuttingDown
 	}
+}
+
+// nextSavePoint returns the next snapshot whose image is made after this call began.
+func (n *Node) nextSavePoint(ctx context.Context) (*savePoint, error) {
+	reply := make(chan *savePoint, 1)
 	select {
-	case r := <-q.done:
-		return r.info, r.err
+	case n.manual <- reply:
+		return <-reply, nil // the applier answers in the same step
 	case <-ctx.Done():
-		return snapshot.Info{}, ctx.Err()
+		return nil, ctx.Err()
 	case <-n.stopping:
-		return snapshot.Info{}, ErrShuttingDown
+		return nil, ErrShuttingDown
 	}
 }

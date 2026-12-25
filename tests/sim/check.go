@@ -182,8 +182,13 @@ func (k *checker) hold(v view) error {
 	if len(ends) < quorum {
 		return nil
 	}
-	end := ends[len(ends)-quorum]
-	return k.commit(k.prefixes[wal.Position{Index: end, Term: term}], term)
+	pos := wal.Position{Index: ends[len(ends)-quorum], Term: term}
+	log, ok := k.prefixes[pos]
+	if !ok {
+		// Without it, nothing would be checked here, and nobody would notice.
+		return fmt.Errorf("checker: no prefix was recorded for %v, which a majority holds", pos)
+	}
+	return k.commit(log, term)
 }
 func (k *checker) commit(log []raft.Entry, term uint64) error {
 	for i, e := range log {

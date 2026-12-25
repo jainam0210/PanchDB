@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,9 +11,11 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jainam0210/PanchDB/internal/vfs"
 	"github.com/jainam0210/PanchDB/tests/testnet"
 )
 
@@ -38,7 +41,7 @@ func TestRun(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			if code := run(context.Background(), tc.args, &out, &errOut); code != tc.code || !strings.Contains(errOut.String(), tc.want) {
+			if code := run(context.Background(), tc.args, &out, &errOut, nil); code != tc.code || !strings.Contains(errOut.String(), tc.want) {
 				t.Fatalf("exit %d, stderr %q; want %d and %q", code, errOut.String(), tc.code, tc.want)
 			}
 		})
@@ -77,15 +80,21 @@ func get(t *testing.T, url string) string {
 	return string(b)
 }
 
-func TestLifecycle(t *testing.T) {
-	dir := t.TempDir()
+// configure writes the configuration of a single node into dir.
+func configure(t *testing.T, dir string) (file, scrape string) {
+	t.Helper()
 	peer, client, scrape := testnet.Reserve(t), testnet.Reserve(t), testnet.Reserve(t)
-	file := filepath.Join(dir, "node.yaml")
+	file = filepath.Join(dir, "node.yaml")
 	text := fmt.Sprintf("cluster_id: test\nnode_id: 1\ndata_dir: %s\npeer_listen: %s\nclient_listen: %s\nmetrics_listen: %s\nmembers:\n  - {id: 1, peer_address: %q, client_address: %q}\n",
 		filepath.Join(dir, "data"), peer, client, scrape, peer, client)
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return file, scrape
+}
+
+func TestLifecycle(t *testing.T) {
+	file, scrape := configure(t, t.TempDir())
 	for i, step := range []struct {
 		flag string
 		code int
@@ -104,7 +113,7 @@ func TestLifecycle(t *testing.T) {
 		if step.flag != "" {
 			args = append(args, step.flag)
 		}
-		code := run(ctx, args, out, out)
+		code := run(ctx, args, out, out, nil)
 		cancel()
 		if code != step.code || !strings.Contains(out.String(), step.want) {
 			t.Fatalf("start %d with %q: exit %d, want %d and %q in\n%s", i, step.flag, code, step.code, step.want, out.String())
@@ -113,5 +122,49 @@ func TestLifecycle(t *testing.T) {
 		if step.code == exitOK && !strings.Contains(scraped, "panchdb_recovery_duration_seconds_count 1") {
 			t.Fatalf("start %d: /metrics gave\n%s", i, scraped)
 		}
+	}
+}
+
+// failingLog is the filesystem of the host. The first sync of a frame ends the
+// program's context, waits until the node is stopping, and fails.
+type failingLog struct {
+	vfs.FS
+	stop     context.CancelFunc
+	stopping <-chan struct{}
+	failed   *atomic.Bool
+}
+
+type failingSync struct {
+	vfs.File
+	fs failingLog
+}
+
+func (f failingLog) OpenAppend(name string) (vfs.File, error) {
+	file, err := f.FS.OpenAppend(name)
+	return failingSync{file, f}, err
+}
+
+func (f failingSync) Sync() error {
+	f.fs.stop()
+	<-f.fs.stopping
+	f.fs.failed.Store(true)
+	return errors.New("the disk is gone")
+}
+
+// The disk fails while the node is stopping on request. The exit code must say so.
+func TestExitCodeOfALateStorageError(t *testing.T) {
+	file, _ := configure(t, t.TempDir())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stopping := make(chan struct{})
+	var once sync.Once
+	out := &cancelOn{text: `"stopping"`, cancel: func() { once.Do(func() { close(stopping) }) }}
+	fs := failingLog{FS: vfs.OS{}, stop: cancel, stopping: stopping, failed: &atomic.Bool{}}
+	code := run(ctx, []string{"--config", file, "--init"}, out, out, fs)
+	if !fs.failed.Load() {
+		t.Fatal("no sync failed")
+	}
+	if code != exitFailure || !strings.Contains(out.String(), "the disk is gone") {
+		t.Fatalf("exit %d after a failed sync, want %d and the error in\n%s", code, exitFailure, out.String())
 	}
 }

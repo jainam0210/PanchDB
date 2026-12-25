@@ -184,6 +184,9 @@ func (c *cluster) converged() bool {
 		return false
 	}
 	for _, m := range c.nodes {
+		if m.lost {
+			continue
+		}
 		if m.live == nil {
 			return false
 		}
@@ -193,6 +196,19 @@ func (c *cluster) converged() bool {
 		}
 	}
 	return true
+}
+
+// stuck reports that a majority refused to start, see refused. Such a cluster
+// cannot elect a leader. It has not acknowledged anything wrongly either, and the
+// checks up to here hold.
+func (c *cluster) stuck() bool {
+	down := 0
+	for _, m := range c.nodes {
+		if m.lost {
+			down++
+		}
+	}
+	return down > len(c.nodes)/2
 }
 
 // heal starts a fresh client, so no pre-healing request can discharge the
@@ -220,8 +236,12 @@ func (c *cluster) heal(budget int) error {
 		}
 		return nil
 	})
-	if err := c.until(end, func() bool { return c.leader() != nil }); err != nil {
+	if err := c.until(end, func() bool { return c.leader() != nil || c.stuck() }); err != nil {
 		return fmt.Errorf("post-heal election: %w", err)
+	}
+	if c.stuck() {
+		c.log("a majority stays down")
+		return nil
 	}
 	cl := &client{}
 	c.clients.clients = append(c.clients.clients, cl)

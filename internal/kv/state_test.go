@@ -98,6 +98,54 @@ func TestSessionsAndBatch(t *testing.T) {
 	}
 }
 
+// Every operation of the largest batch counts, not only the first ones, and each
+// reports the state that the ones before it left.
+func TestLargestBatch(t *testing.T) {
+	m := newSM(t)
+	id := register(t, m)
+	n := DefaultLimits().MaxBatchOps
+	var puts, mixed []Op
+	var existed []bool
+	for i := range n {
+		key := []byte(fmt.Sprint(i))
+		puts = append(puts, Op{Key: key, Value: []byte("v")})
+		// Delete each even key, and then put it again in the next operation.
+		if i%2 == 0 {
+			mixed = append(mixed, Op{Delete: true, Key: key})
+		} else {
+			mixed = append(mixed, Op{Key: mixed[i-1].Key, Value: []byte("new")})
+		}
+		existed = append(existed, i%2 == 0)
+	}
+	apply(t, m, Command{Type: CmdBatch, Session: id, Sequence: 1, Ops: puts})
+	r := apply(t, m, Command{Type: CmdBatch, Session: id, Sequence: 2, Ops: mixed})
+	if !slices.Equal(r.BatchExisted, existed) {
+		t.Fatal("wrong results", r.BatchExisted)
+	}
+	apply(t, m, Command{Type: CmdBatch, Session: id, Sequence: 3, Ops: slices.DeleteFunc(mixed, func(o Op) bool { return !o.Delete })})
+	if keys := m.Stats().Keys; keys != n/2 {
+		t.Fatalf("%d keys are left, want %d", keys, n/2)
+	}
+}
+
+// A successful CAS is retried after a restore. Its cached result must still say
+// that it swapped, or the client takes its own write for somebody else's.
+func TestCachedSwapSurvivesRestore(t *testing.T) {
+	m := newSM(t)
+	cas := Command{Type: CmdCAS, Session: register(t, m), Sequence: 1, Key: []byte("k"), ExpectAbsent: true, Value: []byte("a")}
+	want := apply(t, m, cas)
+	if !want.Swapped {
+		t.Fatal("setup")
+	}
+	restored := newSM(t)
+	if err := restored.Restore(m.Applied(), bytes.NewReader(body(t, m.Image()))); err != nil {
+		t.Fatal(err)
+	}
+	if got := apply(t, restored, cas); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the retry gave %+v after a restore, want %+v", got, want)
+	}
+}
+
 func TestCASEqualImages(t *testing.T) {
 	for _, tc := range []struct {
 		size  int
