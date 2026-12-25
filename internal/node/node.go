@@ -294,6 +294,13 @@ func (n *Node) Machine() kv.StateMachine { return n.sm }
 // Snapshots returns the snapshot store, for the transport.
 func (n *Node) Snapshots() snapshot.Store { return n.storage.Snapshots }
 
+// leads reports whether this node led after the last batch of the event loop.
+// Without it, a follower would refuse a request only once the loop takes it, and
+// the loop can be waiting for the disk. The answer may be out of date, which is
+// safe: a refusal has no effect, and if this node no longer leads, the core still
+// decides.
+func (n *Node) leads() bool { return n.Status().Role == raft.Leader }
+
 // Propose replicates a command and waits until it is applied here. The command
 // must have passed the limits. If ctx ends first, the outcome is unknown.
 func (n *Node) Propose(ctx context.Context, c kv.Command) (kv.Result, error) {
@@ -305,6 +312,9 @@ func (n *Node) Propose(ctx context.Context, c kv.Command) (kv.Result, error) {
 	case <-n.stopping:
 		return kv.Result{}, ErrShuttingDown
 	default:
+	}
+	if !n.leads() {
+		return kv.Result{}, ErrNotLeader
 	}
 	if !n.slots.take() {
 		return kv.Result{}, ErrOverloaded
@@ -342,6 +352,9 @@ func (n *Node) Barrier(ctx context.Context) error {
 	case <-n.stopping:
 		return ErrShuttingDown
 	default:
+	}
+	if !n.leads() {
+		return ErrNotLeader
 	}
 	select {
 	case n.reads <- r:

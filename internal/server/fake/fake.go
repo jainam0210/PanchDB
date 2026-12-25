@@ -109,6 +109,8 @@ type Server struct {
 	sessions map[uint64]*session
 	ok       uint64
 	failed   uint64
+	// redirected are the calls refused because this node is not the leader.
+	redirected uint64
 }
 
 type session struct {
@@ -251,7 +253,8 @@ func call[T any](ctx context.Context, s *Server, m Method, stale bool, sessionID
 		if !stale {
 			h := s.header()
 			h.LeaderHint = r.LeaderHint
-			return fail(apierr.New(pb.ErrorReason_ERROR_REASON_NOT_LEADER, h, "this node is not the leader"))
+			s.redirected++
+			return zero, apierr.New(pb.ErrorReason_ERROR_REASON_NOT_LEADER, h, "this node is not the leader")
 		}
 	case Overloaded:
 		return fail(s.err(pb.ErrorReason_ERROR_REASON_OVERLOADED, "too many pending proposals"))
@@ -508,7 +511,7 @@ func (s *Server) Status(context.Context, *pb.StatusRequest) (*pb.StatusResponse,
 		Keys: uint64(len(s.data)), Sessions: uint64(len(s.sessions)),
 		UptimeMs:         uint64(time.Since(s.start).Milliseconds()),
 		ElectionsStarted: 1, ElectionsWon: 1,
-		RequestsOk: s.ok, RequestsFailed: s.failed, SyncMode: "never",
+		RequestsOk: s.ok, RequestsFailed: s.failed, RequestsRedirected: s.redirected, SyncMode: "never",
 		DataFilesystem: cmp.Or(s.opts.DataFilesystem, "none (fake server)"),
 	}, nil
 }

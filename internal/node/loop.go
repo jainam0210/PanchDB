@@ -262,6 +262,9 @@ func (l *loop) report(s *Status) {
 	st := l.n.sm.Stats()
 	m.State(st.Keys, st.Bytes, st.Sessions)
 	for _, p := range s.Peers {
+		if p.MatchIndex == 0 {
+			continue // not known yet, and the whole log would be a wrong guess
+		}
 		m.Peer(uint64(p.ID), s.LastIndex-min(p.MatchIndex, s.LastIndex), p.Reachable)
 	}
 }

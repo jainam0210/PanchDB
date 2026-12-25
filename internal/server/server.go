@@ -71,8 +71,9 @@ type Server struct {
 	served     chan struct{}
 	start      time.Time
 
-	requestsOK     atomic.Uint64
-	requestsFailed atomic.Uint64
+	requestsOK         atomic.Uint64
+	requestsFailed     atomic.Uint64
+	requestsRedirected atomic.Uint64
 }
 
 // Start recovers the node, connects it to its peers and serves clients.

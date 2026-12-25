@@ -181,7 +181,8 @@ type StatusResponse struct {
 	ElectionsStarted uint64                 `protobuf:"varint,13,opt,name=elections_started,json=electionsStarted,proto3" json:"elections_started,omitempty"`
 	ElectionsWon     uint64                 `protobuf:"varint,14,opt,name=elections_won,json=electionsWon,proto3" json:"elections_won,omitempty"`
 	RequestsOk       uint64                 `protobuf:"varint,15,opt,name=requests_ok,json=requestsOk,proto3" json:"requests_ok,omitempty"`
-	RequestsFailed   uint64                 `protobuf:"varint,16,opt,name=requests_failed,json=requestsFailed,proto3" json:"requests_failed,omitempty"`
+	// Attempts that failed or have an unknown outcome, without the redirected ones.
+	RequestsFailed uint64 `protobuf:"varint,16,opt,name=requests_failed,json=requestsFailed,proto3" json:"requests_failed,omitempty"`
 	// "always" or "never".
 	SyncMode       string `protobuf:"bytes,17,opt,name=sync_mode,json=syncMode,proto3" json:"sync_mode,omitempty"`
 	FaultInjection bool   `protobuf:"varint,18,opt,name=fault_injection,json=faultInjection,proto3" json:"fault_injection,omitempty"`
@@ -191,8 +192,11 @@ type StatusResponse struct {
 	// empty if it could not be found out. On "tmpfs" and "ramfs" a sync makes
 	// nothing durable.
 	DataFilesystem string `protobuf:"bytes,20,opt,name=data_filesystem,json=dataFilesystem,proto3" json:"data_filesystem,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Attempts refused with ERROR_REASON_NOT_LEADER. The client goes on to another
+	// node, so nothing failed.
+	RequestsRedirected uint64 `protobuf:"varint,21,opt,name=requests_redirected,json=requestsRedirected,proto3" json:"requests_redirected,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *StatusResponse) Reset() {
@@ -365,12 +369,21 @@ func (x *StatusResponse) GetDataFilesystem() string {
 	return ""
 }
 
+func (x *StatusResponse) GetRequestsRedirected() uint64 {
+	if x != nil {
+		return x.RequestsRedirected
+	}
+	return 0
+}
+
 type PeerStatus struct {
-	state      protoimpl.MessageState `protogen:"open.v1"`
-	NodeId     uint64                 `protobuf:"varint,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
-	Mode       PeerMode               `protobuf:"varint,2,opt,name=mode,proto3,enum=panchdb.v1.PeerMode" json:"mode,omitempty"`
-	MatchIndex uint64                 `protobuf:"varint,3,opt,name=match_index,json=matchIndex,proto3" json:"match_index,omitempty"`
-	NextIndex  uint64                 `protobuf:"varint,4,opt,name=next_index,json=nextIndex,proto3" json:"next_index,omitempty"`
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	NodeId uint64                 `protobuf:"varint,1,opt,name=node_id,json=nodeId,proto3" json:"node_id,omitempty"`
+	Mode   PeerMode               `protobuf:"varint,2,opt,name=mode,proto3,enum=panchdb.v1.PeerMode" json:"mode,omitempty"`
+	// The last entry that the peer is known to share with this leader, or 0 if it
+	// has not confirmed any since the leader was elected. The lag is unknown then.
+	MatchIndex uint64 `protobuf:"varint,3,opt,name=match_index,json=matchIndex,proto3" json:"match_index,omitempty"`
+	NextIndex  uint64 `protobuf:"varint,4,opt,name=next_index,json=nextIndex,proto3" json:"next_index,omitempty"`
 	// Whether the leader heard from the peer within one election timeout.
 	Reachable     bool `protobuf:"varint,5,opt,name=reachable,proto3" json:"reachable,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -598,7 +611,7 @@ const file_panchdb_v1_cluster_proto_rawDesc = "" +
 	"\n" +
 	"\x18panchdb/v1/cluster.proto\x12\n" +
 	"panchdb.v1\x1a\x17panchdb/v1/common.proto\"\x0f\n" +
-	"\rStatusRequest\"\xe5\x05\n" +
+	"\rStatusRequest\"\x96\x06\n" +
 	"\x0eStatusResponse\x122\n" +
 	"\x06header\x18\x01 \x01(\v2\x1a.panchdb.v1.ResponseHeaderR\x06header\x12\x1d\n" +
 	"\n" +
@@ -622,7 +635,8 @@ const file_panchdb_v1_cluster_proto_rawDesc = "" +
 	"\tsync_mode\x18\x11 \x01(\tR\bsyncMode\x12'\n" +
 	"\x0ffault_injection\x18\x12 \x01(\bR\x0efaultInjection\x12,\n" +
 	"\x05peers\x18\x13 \x03(\v2\x16.panchdb.v1.PeerStatusR\x05peers\x12'\n" +
-	"\x0fdata_filesystem\x18\x14 \x01(\tR\x0edataFilesystem\"\xad\x01\n" +
+	"\x0fdata_filesystem\x18\x14 \x01(\tR\x0edataFilesystem\x12/\n" +
+	"\x13requests_redirected\x18\x15 \x01(\x04R\x12requestsRedirected\"\xad\x01\n" +
 	"\n" +
 	"PeerStatus\x12\x17\n" +
 	"\anode_id\x18\x01 \x01(\x04R\x06nodeId\x12(\n" +

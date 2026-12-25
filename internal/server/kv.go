@@ -236,9 +236,12 @@ func (s *Server) measure(ctx context.Context, req any, info *grpc.UnaryServerInf
 	}
 	start := time.Now()
 	resp, err := handle(ctx, req)
-	if err == nil {
+	switch {
+	case err == nil:
 		s.requestsOK.Add(1)
-	} else {
+	case apierr.Detail(err).GetReason() == pb.ErrorReason_ERROR_REASON_NOT_LEADER:
+		s.requestsRedirected.Add(1)
+	default:
 		s.requestsFailed.Add(1)
 	}
 	s.metrics.Request(op, resultName(err), time.Since(start))

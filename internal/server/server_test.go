@@ -230,6 +230,9 @@ func TestLinearizableReads(t *testing.T) {
 			if h := apierr.Detail(err).GetHeader().GetLeaderHint(); h != first {
 				t.Errorf("the hint is node %d, but node %d leads", h, first)
 			}
+			if st, err := f.Status(background(t), &pb.StatusRequest{}); err != nil || st.GetRequestsRedirected() != 1 || st.GetRequestsFailed() != 0 {
+				t.Errorf("a redirected read left the status %v, %v", st, err)
+			}
 
 			// The old leader still believes that it leads, and must not answer.
 			l.isolate(t)

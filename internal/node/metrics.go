@@ -19,7 +19,9 @@ type Metrics interface {
 	Progress(commit, applied, last uint64, logBytes int64)
 	// State has the number of keys, their size with values, and the sessions.
 	State(keys int, bytes int64, sessions int)
-	// Peer is called regularly on a leader. lag is the number of entries the
+	// Peer is called regularly on a leader, for each peer that has confirmed a
+	// position in the log since this node was elected. Until then the leader does
+	// not know the lag, and there is no call. lag is the number of entries the
 	// peer is not known to hold.
 	Peer(peer, lag uint64, reachable bool)
 	// PeerFailed counts requests to a peer that ended without a response,

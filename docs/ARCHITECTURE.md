@@ -108,6 +108,7 @@ Differences from the figure, all required by SPEC section 5: a timeout starts a 
 | A read waits for a slow applier | `TestReadWaitsForTheApplier` (node) |
 | Pending proposals and a follower's backlog are bounded | `TestPendingProposalsAreBounded`, `TestFollowerBacklog` (node) |
 | Stopping during writes, snapshots and elections neither hangs nor leaks | `TestShutdownRaces` (node), `TestStopUnderLoad` (server) |
+| A node that does not lead refuses at once, also while it waits for its disk | `TestFollowerRefusesDuringASlowSync` (node) |
 | A failed sync stops the node | `TestFailedSyncStopsTheNode` (node) |
 | A snapshot above the incoming limit is reported | `TestSnapshotAboveTheIncomingLimit` (node) |
 
@@ -139,7 +140,9 @@ A write that is retried within a live session takes effect at most once.
 
 | Property | Test |
 |---|---|
-| No method of the KV service and no error reason is counted as `other`, and an unknown outcome of a write is `uncertain`, not `failed` | `TestNoRealOutcomeIsCountedAsOther` (server) |
+| No method of the KV service and no error reason is counted as `other`, an unknown outcome of a write is `uncertain`, not `failed`, and "not the leader" is `redirected` | `TestNoRealOutcomeIsCountedAsOther` (server) |
+| Request counters start at zero, so that a rate includes the first second of a new leader | `TestRequestCountersStartAtZero` (metrics) |
+| The lag of a peer is not reported until the peer has confirmed a position to this leader | `TestLagIsUnknownUntilThePeerConfirmsAPosition` (node) |
 | No label takes a value from outside | `TestNamesAndLabels` (metrics) |
 | A torn tail of 0 bytes is counted | `TestEmptyTornTailIsReported` (node) |
 

@@ -71,7 +71,8 @@ func TestNamesAndLabels(t *testing.T) {
 	}
 	allowed := map[string][]string{
 		"role": {"follower", "pre_candidate", "candidate", "leader"}, "peer": {"2"},
-		"operation": {"Put", "other"}, "result": {"ok", "other"},
+		"operation": {"RegisterSession", "Put", "Delete", "CompareAndSwap", "Batch", "Get", "Scan", "other"},
+		"result":    {"ok", "redirected", "failed", "uncertain", "other"},
 	}
 	lines := scrape(t, r)
 	types := map[string]bool{}
@@ -110,6 +111,18 @@ func TestNamesAndLabels(t *testing.T) {
 	m.Role("follower", 4, 2)
 	if slices.ContainsFunc(scrape(t, r), func(s string) bool { return strings.HasPrefix(s, "panchdb_peer_lag{") }) {
 		t.Error("a follower still reports the lag of its peers")
+	}
+}
+
+// A rate needs a sample before the first request. Without it, the first second
+// of a new leader would be missing, and every failover would look longer.
+func TestRequestCountersStartAtZero(t *testing.T) {
+	r := metrics.NewRegistry()
+	metrics.New(r)
+	want(t, r, `requests_total{operation="Put",result="ok"} 0`, `requests_total{operation="Get",result="redirected"} 0`,
+		`requests_total{operation="Put",result="uncertain"} 0`, `requests_total{operation="RegisterSession",result="failed"} 0`)
+	if slices.ContainsFunc(scrape(t, r), func(s string) bool { return strings.Contains(s, `operation="Get",result="uncertain"`) }) {
+		t.Error("a read can be uncertain")
 	}
 }
 

@@ -39,6 +39,7 @@ message StatusResponse {
   uint64 elections_started = 13;
   uint64 elections_won = 14;
   uint64 requests_ok = 15;
+  // Attempts that failed or have an unknown outcome, without the redirected ones.
   uint64 requests_failed = 16;
   // "always" or "never".
   string sync_mode = 17;
@@ -49,6 +50,9 @@ message StatusResponse {
   // empty if it could not be found out. On "tmpfs" and "ramfs" a sync makes
   // nothing durable.
   string data_filesystem = 20;
+  // Attempts refused with ERROR_REASON_NOT_LEADER. The client goes on to another
+  // node, so nothing failed.
+  uint64 requests_redirected = 21;
 }
 
 enum PeerMode {
@@ -61,6 +65,8 @@ enum PeerMode {
 message PeerStatus {
   uint64 node_id = 1;
   PeerMode mode = 2;
+  // The last entry that the peer is known to share with this leader, or 0 if it
+  // has not confirmed any since the leader was elected. The lag is unknown then.
   uint64 match_index = 3;
   uint64 next_index = 4;
   // Whether the leader heard from the peer within one election timeout.

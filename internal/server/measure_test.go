@@ -44,6 +44,8 @@ func TestNoRealOutcomeIsCountedAsOther(t *testing.T) {
 			case r == pb.ErrorReason_ERROR_REASON_UNSPECIFIED: // never sent
 			case unknown[r]:
 				call(m.MethodName, uncertain, apierr.New(r, nil, ""))
+			case r == pb.ErrorReason_ERROR_REASON_NOT_LEADER:
+				call(m.MethodName, "redirected", apierr.New(r, nil, "")) // nothing failed
 			default:
 				call(m.MethodName, "failed", apierr.New(r, nil, ""))
 			}
@@ -71,6 +73,8 @@ func TestNoRealOutcomeIsCountedAsOther(t *testing.T) {
 					key[1] = l.GetValue()
 				}
 			}
+			// Every sample exists from the start. Without the first zero, the rate of
+			// a new leader would miss its first second.
 			if got := uint64(sample.GetCounter().GetValue()); got != want[key] {
 				t.Errorf("%v was counted %d times, want %d", key, got, want[key])
 			}
@@ -79,5 +83,10 @@ func TestNoRealOutcomeIsCountedAsOther(t *testing.T) {
 	}
 	if len(want) > 0 {
 		t.Errorf("not counted: %v", want)
+	}
+	// Status counts the same calls.
+	methods := uint64(len(pb.KV_ServiceDesc.Methods))
+	if ok, redirected := s.requestsOK.Load(), s.requestsRedirected.Load(); ok != methods || redirected != methods {
+		t.Errorf("status has %d calls that succeeded and %d redirected, want %d of each", ok, redirected, methods)
 	}
 }

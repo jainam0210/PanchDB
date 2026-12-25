@@ -83,9 +83,9 @@ func New(r prometheus.Registerer) *Node {
 		started:       count("elections_started", "Real elections started, excluding pre-votes."),
 		won:           count("elections_won", "Elections won here."),
 		leaderChanges: count("leader_changes", "Times this node learned of another leader than the last one it knew. The same node in a later term counts. The first leader after a start does not."),
-		lag:           prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "panchdb_peer_lag", Help: "On the leader, entries of its log that the peer is not known to hold."}, []string{"peer"}),
+		lag:           prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "panchdb_peer_lag", Help: "On the leader, entries of its log that the peer is not known to hold. Absent until the peer has confirmed a position to this leader."}, []string{"peer"}),
 		peerFailures:  prometheus.NewCounterVec(prometheus.CounterOpts{Name: "panchdb_peer_failures_total", Help: "Requests to a peer that ended without a response, including those dropped before they were sent."}, []string{"peer"}),
-		requests:      prometheus.NewCounterVec(prometheus.CounterOpts{Name: "panchdb_requests_total", Help: "Finished attempts of client calls. Each retry is an attempt. An uncertain write may or may not take effect; a failed attempt has none."}, labels),
+		requests:      prometheus.NewCounterVec(prometheus.CounterOpts{Name: "panchdb_requests_total", Help: "Finished attempts of client calls. Each retry is an attempt. A redirected one reached a node that is not the leader, and the client goes on to another. An uncertain write may or may not take effect; a failed attempt has none."}, labels),
 		latency:       prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "panchdb_request_duration_seconds", Help: "Duration of an attempt of a client call at this server.", Buckets: seconds}, labels),
 		fsync:         hist("fsync_duration_seconds", "Duration of one fsync of a file: log, metadata or snapshot. Directory syncs are left out.", seconds),
 		append:        hist("append_duration_seconds", "Duration of one append to the log, with its fsync.", seconds),
@@ -102,6 +102,13 @@ func New(r prometheus.Registerer) *Node {
 		sessions:      gauge("sessions", "Registered sessions."),
 	}
 	r.MustRegister(m.role, m.lag, m.peerFailures, m.requests, m.latency)
+	// Start at zero. A counter that appears with its first requests has no
+	// earlier sample, so a rate would miss them, and a failover would look longer.
+	for _, operation := range operations {
+		for _, name := range []string{"ok", "not_leader", "invalid", "outcome_unknown"} {
+			m.requests.WithLabelValues(operation, result(operation, name))
+		}
+	}
 	return m
 }
 
@@ -168,7 +175,9 @@ func result(operation, name string) string {
 	switch name {
 	case "ok":
 		return "ok"
-	case "not_leader", "overloaded", "invalid", "session_expired", "stale_request", "proposal_dropped", "read_failed", "shutting_down":
+	case "not_leader":
+		return "redirected" // normal: the client looks for the leader
+	case "overloaded", "invalid", "session_expired", "stale_request", "proposal_dropped", "read_failed", "shutting_down":
 		return "failed"
 	case "outcome_unknown", "canceled", "deadline_exceeded", "internal":
 		if operation == "Get" || operation == "Scan" {

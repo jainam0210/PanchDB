@@ -303,6 +303,82 @@ func TestReadWaitsForTheApplier(t *testing.T) {
 	}
 }
 
+// heldFS stops every sync of a file while hold is set, like a disk that stalls.
+type heldFS struct {
+	vfs.FS
+	hold *atomic.Bool
+	held chan struct{} // gets a value when a sync begins to wait
+	open chan struct{} // ends the wait
+}
+
+type heldFile struct {
+	vfs.File
+	fs heldFS
+}
+
+func (h heldFS) Create(name string) (vfs.File, error) {
+	f, err := h.FS.Create(name)
+	return heldFile{f, h}, err
+}
+
+func (h heldFS) OpenAppend(name string) (vfs.File, error) {
+	f, err := h.FS.OpenAppend(name)
+	return heldFile{f, h}, err
+}
+
+func (f heldFile) Sync() error {
+	if f.fs.hold.Load() {
+		select {
+		case f.fs.held <- struct{}{}:
+		default:
+		}
+		<-f.fs.open
+	}
+	return f.File.Sync()
+}
+
+// A node that does not lead refuses at once, also while its event loop waits for
+// the disk. The client could already ask the leader.
+func TestFollowerRefusesDuringASlowSync(t *testing.T) {
+	disks := map[raft.NodeID]heldFS{}
+	for id := raft.NodeID(1); id <= 3; id++ {
+		disks[id] = heldFS{hold: &atomic.Bool{}, held: make(chan struct{}, 1), open: make(chan struct{})}
+	}
+	c := newCluster(t, 3, func(o *Options) {
+		d := disks[o.Raft.ID]
+		d.FS = o.FS
+		o.FS = d
+	})
+	id, leader := c.leader(0)
+	s := register(t, leader)
+	follower := id%3 + 1
+	n := c.node(follower)
+	eventually(t, "the follower to know its leader", func() bool { return n.Status().Leader == id })
+
+	disk := disks[follower]
+	disk.hold.Store(true)
+	var once sync.Once
+	release := func() { once.Do(func() { disk.hold.Store(false); close(disk.open) }) }
+	defer release()
+	_, err := leader.Propose(background(t), put(s, 1, "k", "v")) // the other two are a majority
+	must(t, err)
+	<-disk.held
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := n.Barrier(ctx); !errors.Is(err, ErrNotLeader) {
+		t.Errorf("a read got %v from a follower that waits for its disk, want %v", err, ErrNotLeader)
+	}
+	if _, err := n.Propose(ctx, put(s, 2, "k", "w")); !errors.Is(err, ErrNotLeader) {
+		t.Errorf("a write got %v from a follower that waits for its disk, want %v", err, ErrNotLeader)
+	}
+	release()
+	eventually(t, "the follower to catch up", func() bool {
+		v, _, _ := n.Machine().Get([]byte("k"))
+		return string(v) == "v"
+	})
+}
+
 func TestPendingProposalsAreBounded(t *testing.T) {
 	open := make(chan struct{})
 	var once sync.Once
@@ -356,6 +432,72 @@ func TestIsolatedLeader(t *testing.T) {
 		v, _, _ := n.Machine().Get([]byte("k"))
 		return string(v) == "kept"
 	})
+}
+
+// lagMetrics keeps what a node reports about its peers.
+type lagMetrics struct {
+	NoMetrics
+	mu       sync.Mutex
+	reports  int
+	lag      map[uint64]uint64 // the last report for each peer
+	greatest map[uint64]uint64
+}
+
+func (m *lagMetrics) Peer(peer, lag uint64, _ bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.reports++
+	m.lag[peer] = lag
+	m.greatest[peer] = max(m.greatest[peer], lag)
+}
+
+// A new leader does not know where a peer's log ends until the peer confirms a
+// position. It must not report its whole log as the lag of a node that is down.
+func TestLagIsUnknownUntilThePeerConfirmsAPosition(t *testing.T) {
+	seen := map[raft.NodeID]*lagMetrics{}
+	for id := raft.NodeID(1); id <= 3; id++ {
+		seen[id] = &lagMetrics{lag: map[uint64]uint64{}, greatest: map[uint64]uint64{}}
+	}
+	c := newCluster(t, 3, func(o *Options) { o.Metrics = seen[o.Raft.ID] })
+	write := func(n *Node, writes int) {
+		t.Helper()
+		s := register(t, n)
+		for i := 1; i <= writes; i++ {
+			_, err := n.Propose(background(t), put(s, uint64(i), "k", "v"))
+			must(t, err)
+		}
+	}
+	old, n := c.leader(0)
+	write(n, 200)
+	c.stop(old)
+	id, n := c.leader(old)
+	const missed = 20
+	write(n, missed)
+
+	m := seen[id]
+	reports := func() int { m.mu.Lock(); defer m.mu.Unlock(); return m.reports }
+	before := reports()
+	eventually(t, "reports about the running peer", func() bool { return reports() >= before+20 })
+	m.mu.Lock()
+	if lag, ok := m.lag[uint64(old)]; ok {
+		t.Errorf("node %d is down since before the election, and its lag is reported as %d of %d entries", old, lag, n.Status().LastIndex)
+	}
+	m.mu.Unlock()
+
+	c.start(old)
+	eventually(t, "the lag of the node that is back", func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		lag, ok := m.lag[uint64(old)]
+		return ok && lag == 0
+	})
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Its own log lacks the writes above, a session and a no-op, and perhaps the
+	// no-op of one more election.
+	if g := m.greatest[uint64(old)]; g > missed+10 {
+		t.Errorf("a lag of %d was reported for a node that missed about %d entries", g, missed)
+	}
 }
 
 type countingMetrics struct {

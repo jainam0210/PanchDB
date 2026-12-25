@@ -35,7 +35,7 @@ func (s *Server) Status(context.Context, *pb.StatusRequest) (*pb.StatusResponse,
 		Keys: uint64(sizes.Keys), Sessions: uint64(sizes.Sessions),
 		UptimeMs:         uint64(time.Since(s.start).Milliseconds()),
 		ElectionsStarted: st.ElectionsStarted, ElectionsWon: st.ElectionsWon,
-		RequestsOk: s.requestsOK.Load(), RequestsFailed: s.requestsFailed.Load(),
+		RequestsOk: s.requestsOK.Load(), RequestsFailed: s.requestsFailed.Load(), RequestsRedirected: s.requestsRedirected.Load(),
 		SyncMode: s.cfg.Sync, FaultInjection: s.cfg.FaultInjection, DataFilesystem: s.filesystem,
 	}
 	for _, p := range st.Peers {
