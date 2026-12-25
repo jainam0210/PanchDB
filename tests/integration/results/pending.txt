@@ -1,0 +1,13 @@
+date: 2026-12-25T16:13:05Z
+commit: 0ec4c27849d5-dirty
+host: go1.27.5 linux/amd64, 22 CPUs
+load: waves of 1 MiB writes to a leader whose followers confirm no entry
+1024 per connection, 256 at once, 256 in total: 193 refused, peak RSS 491 MiB
+1024 per connection, 256 at once, 512 in total: 256 refused, peak RSS 491 MiB
+1024 per connection, 256 at once, 768 in total: 256 refused, peak RSS 491 MiB
+1024 per connection, 256 at once, 1024 in total: 256 refused, peak RSS 491 MiB
+32 per connection, 256 at once, 256 in total: 193 refused, peak RSS 685 MiB
+32 per connection, 256 at once, 512 in total: 256 refused, peak RSS 742 MiB
+32 per connection, 256 at once, 768 in total: 256 refused, peak RSS 740 MiB
+32 per connection, 256 at once, 1024 in total: 256 refused, peak RSS 767 MiB
+32 per connection, 512 at once, 1536 in total: 512 refused, peak RSS 1102 MiB

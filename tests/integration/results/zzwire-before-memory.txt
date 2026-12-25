@@ -1,0 +1,9 @@
+date: 2026-12-25T15:50:15Z
+commit: 0ec4c27849d5 (the code before step 8b)
+command: bin/zzwire DIR memory 2>&1 | cut -c1-330
+note: zzwire is the tool of the author of REVIEW-2.md. It is not in the repository. Its case of four batches at once was left out, to spare the machine.
+
+nothing x0: peak RSS 18568 kB  code=OK details=0 msg=""
+16 MiB put x1: peak RSS 70124 kB  code=InvalidArgument details=1 msg="invalid request: value has 16777216 bytes, the limit is 1048576"
+16 MiB put x8: peak RSS 419276 kB  code=InvalidArgument details=1 msg="invalid request: value has 16777216 bytes, the limit is 1048576"
+16 MiB batch of empty ops x1: peak RSS 1573844 kB  code=InvalidArgument details=1 msg="invalid request: batch has 4194304 operations, the limit is 128"

@@ -1,0 +1,9 @@
+date: 2026-12-25T15:49:26Z
+commit: 0ec4c27849d5 (the code before step 8b)
+command: bin/zzwire DIR reply 2>&1 | cut -c1-330
+note: zzwire is the tool of the author of REVIEW-2.md. It is not in the repository.
+
+well-formed: alive; 
+read round too high: exit status 2; panic: raft: assertion failed: node 2 answered round 1000, but the newest is 0
+entry count too high: exit status 2; panic: raft: assertion failed: node 2 confirmed 1001, but the log ends at 1
+no body, only header: alive; 

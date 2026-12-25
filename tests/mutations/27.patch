@@ -1,0 +1,10 @@
+--- a/pkg/client/client.go
++++ b/pkg/client/client.go
+@@ -276,6 +276,7 @@
+ 		case pb.ErrorReason_ERROR_REASON_OVERLOADED, pb.ErrorReason_ERROR_REASON_PROPOSAL_DROPPED:
+ 			// The node works, so stay.
+ 		case pb.ErrorReason_ERROR_REASON_READ_FAILED, pb.ErrorReason_ERROR_REASON_SHUTTING_DOWN:
++			a.maybeSent = false
+ 			a.c.rotate(at)
+ 		default:
+ 			// OUTCOME_UNKNOWN, or an error that PanchDB did not make itself, such

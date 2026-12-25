@@ -1,0 +1,11 @@
+date: 2026-12-25T15:49:56Z
+commit: 0ec4c27849d5 (the code before step 8b)
+command: bin/zzwire DIR term 2>&1 | cut -c1-330
+note: zzwire is the tool of the author of REVIEW-2.md. It is not in the repository.
+
+normal put: <nil>
+one heartbeat with term 2^64-1: code=OK details=0 msg=""
+normal put afterwards: the cluster is unavailable: 127.0.0.1:39421: rpc error: code = FailedPrecondition desc = node: not the leader (context deadline exceeded)
+node 1: alive, out of memory: false ROLE_PRE_CANDIDATE term 18446744073709551615 leader 0 <nil>
+node 2: alive, out of memory: false ROLE_PRE_CANDIDATE term 18446744073709551615 leader 0 <nil>
+node 3: alive, out of memory: false ROLE_PRE_CANDIDATE term 18446744073709551615 leader 0 <nil>

@@ -1,0 +1,12 @@
+--- a/internal/transport/peer.go
++++ b/internal/transport/peer.go
+@@ -224,9 +224,6 @@
+ 	if from := raft.NodeID(h.GetFrom()); from != p.id {
+ 		return fmt.Errorf("node %d answered for node %d", from, p.id)
+ 	}
+-	if err := checkReply(req, reply); err != nil {
+-		return err
+-	}
+ 	return p.t.inbound(p.id)
+ }
+ 

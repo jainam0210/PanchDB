@@ -1,0 +1,16 @@
+date: 2026-12-25T16:13:00Z
+commit: 0ec4c27849d5-dirty
+host: go1.27.5 linux/amd64, 22 CPUs
+load: 64 requests at once on as many connections, one node with default limits, a new node for each line
+64 x batch of 16 MiB with empty operations: peak RSS +8 MiB, from 29 MiB; replies map[ResourceExhausted:64]; next put 9ms
+64 x batch of the largest size with empty operations: peak RSS +106 MiB, from 29 MiB; replies map[InvalidArgument:64]; next put 15ms
+64 x batch of the largest size with empty puts: peak RSS +126 MiB, from 29 MiB; replies map[InvalidArgument:64]; next put 14ms
+64 x batch with one operation that is set again and again: peak RSS +122 MiB, from 29 MiB; replies map[InvalidArgument:64]; next put 16ms
+64 x swap with an expectation that is set again and again: peak RSS +283 MiB, from 29 MiB; replies map[InvalidArgument:64]; next put 2ms
+64 x put of 16 MiB: peak RSS +7 MiB, from 29 MiB; replies map[ResourceExhausted:64]; next put 2ms
+64 x put with a value of the largest size: peak RSS +248 MiB, from 29 MiB; replies map[InvalidArgument:64]; next put 8ms
+64 x get with metadata of 14 MiB: peak RSS +4 MiB, from 29 MiB; replies map[Internal:64]; next put 2ms
+64 x largest swap: peak RSS +432 MiB, from 29 MiB; replies map[ResourceExhausted:32 FailedPrecondition:32]; next put 2ms
+64 x largest batch: peak RSS +247 MiB, from 29 MiB; replies map[FailedPrecondition:64]; next put 2ms
+64 x scan with the largest reply: peak RSS +133 MiB, from 30 MiB; replies map[OK:64]; next put 13ms
+64 x get with the largest reply: peak RSS +62 MiB, from 29 MiB; replies map[OK:64]; next put 2ms

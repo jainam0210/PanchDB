@@ -1,0 +1,32 @@
+date: 2026-12-25T15:56:15Z
+commit: 0ec4c27849d5 (the code before step 8b)
+command: for each case: E2E_WORST=CASE systemd-run --user --scope -p MemoryMax=3G -p MemorySwapMax=0 go test -count=1 -v -run TestWorstRequestsAtOnce ./tests/integration, filtered with grep
+note: The test is the one of step 8b, copied to the old code. The memory limit of 3 GB did not take effect, the reason is not known.
+
+== largest size with empty puts
+    requests_test.go:206: the requests raised the peak by 9651 MiB, the limit is 512
+        64 x batch of the largest size with empty puts: peak RSS +9651 MiB, from 29 MiB; replies map[InvalidArgument:64]; next put 12ms
+--- FAIL: TestWorstRequestsAtOnce (14.30s)
+FAIL
+FAIL	github.com/jainam0210/PanchDB/tests/integration	15.122s
+FAIL
+== set again
+    requests_test.go:206: the requests raised the peak by 658 MiB, the limit is 512
+        64 x batch with one operation that is set again and again: peak RSS +658 MiB, from 29 MiB; replies map[InvalidArgument:64]; next put 2ms
+        64 x swap with an expectation that is set again and again: peak RSS +463 MiB, from 29 MiB; replies map[InvalidArgument:64]; next put 16ms
+--- FAIL: TestWorstRequestsAtOnce (3.13s)
+FAIL
+FAIL	github.com/jainam0210/PanchDB/tests/integration	3.985s
+FAIL
+== metadata
+    requests_test.go:201: the replies are map[OK:64], want only [Internal ResourceExhausted]; the first is <nil>
+    requests_test.go:206: the requests raised the peak by 2811 MiB, the limit is 512
+        64 x get with metadata of 14 MiB: peak RSS +2811 MiB, from 30 MiB; replies map[OK:64]; next put 2ms
+--- FAIL: TestWorstRequestsAtOnce (3.20s)
+FAIL
+FAIL	github.com/jainam0210/PanchDB/tests/integration	4.051s
+FAIL
+== largest swap
+        64 x largest swap: peak RSS +500 MiB, from 29 MiB; replies map[ResourceExhausted:28 FailedPrecondition:36]; next put 1ms
+--- PASS: TestWorstRequestsAtOnce (0.81s)
+ok  	github.com/jainam0210/PanchDB/tests/integration	1.565s

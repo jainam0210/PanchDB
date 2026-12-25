@@ -1,24 +1,24 @@
-date: 2026-12-24T18:25:24Z
-commit: bb521165aa13-dirty
-sources: 99206578443cf428fc27553ce8dfb0ce2ea00f1133bd17dfe96ab0b583e4f035
+date: 2026-12-25T16:27:11Z
+commit: 0ec4c27849d5-dirty
+sources: 698561cc1b230b02d353750d8d314241b442f2cec267e98ade53968ed1803153
 host: go1.27.5 linux/amd64, 22 CPUs; data directories on ext2/3/4
-seed: 20261224
+seed: 1
 duration: 30m0s of 30m0s
 failed: false
-faults: map[block one direction:136 freeze a node:135 freeze the leader:136 isolate a node:135 isolate the leader:136 kill a node:135 kill the leader:136 kill two nodes:136 lose and delay messages:136 restart a node:136]
-calls in windows: 858639 confirmed, 196 failed, 292 uncertain, without the readers that stay at one node
-background writes: 503353 confirmed
-windows: 1357, of which 1357 linearizable, 0 inconclusive, 0 not linearizable; longest check 43ms
-term 608; 756 snapshots saved, 32 installed
-state: snapshots of all nodes at index 1318640 have SHA-256 ff1e8618084b4896ec997a882d09db6fd24a6afb3435865892e54047cd878dd6
-after killing and restarting all nodes: index 1318641, SHA-256 56cbaf2236be03494d5fe4e614d8e5eb981d926a788a03b28b3658dd2f24b578
+faults: map[block one direction:117 freeze a node:117 freeze the leader:117 isolate a node:117 isolate the leader:117 kill a node:117 kill the leader:116 kill two nodes:117 lose and delay messages:117 restart a node:117]
+calls in windows: 737933 confirmed, 139 failed, 228 uncertain, without the readers that stay at one node
+background writes: 390486 confirmed
+windows: 1169, of which 1169 linearizable, 0 inconclusive, 0 not linearizable; longest check 27ms
+term 528; 627 snapshots saved, 22 installed
+state: snapshots of all nodes at index 1081600 have SHA-256 7c90a970d6a43402af13a5c8e7cab09e300c28b0ecdd6adb06edeb0c27b91d38
+after killing and restarting all nodes: index 1081601, SHA-256 b93c7b8e2bd14504ff4d01e60496b3dd9e68197a03143f12badb153423d8e3b1
 node 1, one process for the whole run, median in each fifth of it:
-  rss        49430528 80609280 68055040 53186560 71958528
-  heap       16719888 33991696 29445824 18011472 28474344
-  goroutines 90 88 90 85 88
+  rss        72159232 56979456 83316736 87007232 56270848
+  heap       28617296 20421424 36458288 35699984 17817392
+  goroutines 87 89 89 87 88
   fds        31 31 31 31 31
-  keys       2297 4510 6761 9281 11641
-  state      2073381 2100789 2128582 2160028 2189766
+  keys       2243 4114 6117 8343 10343
+  state      2072692 2096076 2120965 2148695 2173501
   sessions   17 17 17 17 17
-  log        4763263 10450942 7215348 3891529 7235709
-  applied    124361 370540 615150 896752 1169558
+  log        8932210 3991563 10443788 10219948 4204641
+  applied    114432 311885 529280 766330 978041

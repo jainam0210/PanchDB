@@ -1,0 +1,11 @@
+--- a/internal/transport/serve.go
++++ b/internal/transport/serve.go
+@@ -164,7 +164,7 @@
+ 		if err == nil {
+ 			err = t.inbound(from)
+ 		}
+-		if err == nil && (part.GetChunk() == nil || part.GetChunk().GetOffset() != written) {
++		if err == nil && part.GetChunk() == nil {
+ 			err = errors.New("snapshot chunk out of order")
+ 		}
+ 		if err == nil {

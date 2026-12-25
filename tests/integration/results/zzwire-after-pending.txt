@@ -1,0 +1,13 @@
+date: 2026-12-25T16:05:10Z
+commit: 0ec4c27849d5-dirty (the code of step 8b, before its commit)
+command: twice: systemd-run --user --scope -p MemoryMax=2500M -p MemorySwapMax=0 bin/zzwire DIR pending
+note: zzwire is the tool of the author of REVIEW-2.md. It is not in the repository.
+
+idle 20760 kB
+256 pending 1 MiB puts: peak RSS 395472 kB, alive
+512 pending 1 MiB puts: peak RSS 395472 kB, alive
+1024 pending 1 MiB puts: peak RSS 395472 kB, alive
+idle 19960 kB
+256 pending 1 MiB puts: peak RSS 382636 kB, alive
+512 pending 1 MiB puts: peak RSS 382636 kB, alive
+1024 pending 1 MiB puts: peak RSS 382636 kB, alive

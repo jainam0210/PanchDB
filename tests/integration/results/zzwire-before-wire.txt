@@ -1,0 +1,22 @@
+date: 2026-12-25T15:49:38Z
+commit: 0ec4c27849d5 (the code before step 8b)
+command: bin/zzwire DIR wire 2>&1 | cut -c1-330
+note: zzwire is the tool of the author of REVIEW-2.md. It is not in the repository.
+
+entry above the frame limit: reply code=Unavailable details=0 msg="node: shutting down"; process: exit status 1; 2026-12-25T21:19:27.765777998+05:30","level":"ERROR","msg":"fatal error, the node stops","error":"node: process batch: wal append: invalid entry at index 1"}
+{"time":"2026-12-25T21:19:27.765845339+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-25T21:19:27.766142584+05:30","level":"INFO","msg":"stopped"}
+panch
+   after restart: alive; 2026-12-25T21:19:27.765777998+05:30","level":"ERROR","msg":"fatal error, the node stops","error":"node: process batch: wal append: invalid entry at index 1"}
+{"time":"2026-12-25T21:19:27.765845339+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-25T21:19:27.766142584+05:30","level":"INFO","msg":"stopped"}
+panch
+term 2^64-1: reply code=OK details=0 msg=""; process: alive; 
+undecodable committed command: reply code=OK details=0 msg=""; process: exit status 1; "2026-12-25T21:19:35.78852372+05:30","level":"ERROR","msg":"fatal error, the node stops","error":"node: apply: kv: decode at 1: invalid request"}
+{"time":"2026-12-25T21:19:35.788561559+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-25T21:19:35.788900029+05:30","level":"INFO","msg":"stopped"}
+panchd: node: app
+   after restart: alive; "2026-12-25T21:19:35.78852372+05:30","level":"ERROR","msg":"fatal error, the node stops","error":"node: apply: kv: decode at 1: invalid request"}
+{"time":"2026-12-25T21:19:35.788561559+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-25T21:19:35.788900029+05:30","level":"INFO","msg":"stopped"}
+panchd: node: app

@@ -1,0 +1,11 @@
+--- a/internal/server/codec.go
++++ b/internal/server/codec.go
+@@ -48,7 +48,7 @@
+ 	}
+ 	b := data.MaterializeToBuffer(mem.DefaultBufferPool())
+ 	defer b.Free()
+-	if tooManyOps(b.ReadOnlyData(), c.maxOps) {
++	if tooManyOps(b.ReadOnlyData(), 1<<30) {
+ 		q.Ops = make([]*pb.BatchOp, c.maxOps+1)
+ 		return nil
+ 	}

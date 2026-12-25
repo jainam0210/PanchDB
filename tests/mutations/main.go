@@ -24,9 +24,9 @@ import (
 type mutation struct{ ID, Rule, Coverage, Package, Detector string }
 
 // SPEC section 14 lists 1 to 16. The owner added the variants of 14, and 17.
-// 16a, 18, 19, 20 and 22 break the code around the core, which the simulator does
-// not run. 20 to 26 come from the two reviews.
-var required = []string{"01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "14a", "14b", "15", "16", "16a", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26"}
+// 16a, 18, 19, 20, 22 and 27 to 30 break the code around the core, which the
+// simulator does not run. 20 to 30 come from the two reviews.
+var required = []string{"01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12", "13", "14", "14a", "14b", "15", "16", "16a", "17", "18", "19", "20", "21", "22", "23", "24", "25", "26", "27", "28", "29", "30"}
 
 func catalogue(r io.Reader) ([]mutation, error) {
 	rd := csv.NewReader(r)

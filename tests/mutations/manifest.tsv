@@ -28,3 +28,7 @@ id	rule	coverage	package	expected detector
 24	Omit the directory fsync after recovery renews the metadata	directed	internal/node	TestMetaName
 25	Ignore deletes after the first 100 operations of a batch	directed	internal/kv	TestLargestBatch
 26	Sync the old last segment at recovery and do not renew it	crash sweep	internal/node	TestRecoveredStateIsDurable
+27	Report a write as definitely failed when a shutdown follows a lost reply	directed	pkg/client	TestOnceUncertainAlwaysUncertain
+28	Accept snapshot chunks that are not in order	directed	internal/transport	TestSnapshotChunksMustBeInOrder
+29	Give the core replies that do not belong to their request	directed	internal/transport	TestRepliesMustAnswerTheirRequest
+30	Decode a batch with too many operations	directed	internal/server	TestCodecDecodesOrRefuses

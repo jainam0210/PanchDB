@@ -1,7 +1,7 @@
-date: 2026-12-24T17:27:59Z
-commit: 443865e4e05e-dirty
+date: 2026-12-25T16:13:17Z
+commit: 0ec4c27849d5-dirty
 host: go1.27.5 linux/amd64, 22 CPUs
 load: 100000 keys of 16 bytes with values of 100 bytes, 128 writers, 3 nodes on one machine
-node 1: peak RSS 107900 KiB, role_leader, 9 snapshots
-node 2: peak RSS 102952 KiB, role_follower, 9 snapshots
-node 3: peak RSS 103732 KiB, role_follower, 9 snapshots
+node 1: peak RSS 100348 KiB, role_follower, 9 snapshots
+node 2: peak RSS 103340 KiB, role_follower, 9 snapshots
+node 3: peak RSS 111628 KiB, role_leader, 9 snapshots

@@ -57,4 +57,12 @@ clean suite passed
     by TestLargestBatch; random seeds alone: not caught in seeds 1 to 1000
 26  caught  Sync the old last segment at recovery and do not renew it
     by TestRecoveredStateIsDurable; random seeds alone: seed 137 (mixed): revive: node 1: node: open storage: scan data/wal/00000000000000000004-00000000000000000048.seg: wal: corrupt: valid frame at 582 after damage
-all 29 mutants caught by their named detectors
+27  caught  Report a write as definitely failed when a shutdown follows a lost reply
+    by TestOnceUncertainAlwaysUncertain; random seeds alone: not searched, the simulator does not run this code
+28  caught  Accept snapshot chunks that are not in order
+    by TestSnapshotChunksMustBeInOrder; random seeds alone: not searched, the simulator does not run this code
+29  caught  Give the core replies that do not belong to their request
+    by TestRepliesMustAnswerTheirRequest; random seeds alone: not searched, the simulator does not run this code
+30  caught  Decode a batch with too many operations
+    by TestCodecDecodesOrRefuses; random seeds alone: not searched, the simulator does not run this code
+all 33 mutants caught by their named detectors

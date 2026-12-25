@@ -1,0 +1,9 @@
+date: 2026-12-25T15:50:41Z
+commit: 0ec4c27849d5 (the code before step 8b)
+command: systemd-run --user --scope -p MemoryMax=2500M bin/zzwire DIR pending
+note: zzwire is the tool of the author of REVIEW-2.md. It is not in the repository.
+
+idle 20860 kB
+256 pending 1 MiB puts: peak RSS 609992 kB, alive
+512 pending 1 MiB puts: peak RSS 611656 kB, alive
+1024 pending 1 MiB puts: peak RSS 985100 kB, alive

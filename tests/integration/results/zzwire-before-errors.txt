@@ -1,0 +1,16 @@
+date: 2026-12-25T15:50:10Z
+commit: 0ec4c27849d5 (the code before step 8b)
+command: bin/zzwire DIR errors 2>&1 | cut -c1-330
+note: zzwire is the tool of the author of REVIEW-2.md. It is not in the repository.
+
+raw 18 MiB put: code=ResourceExhausted details=0 msg="grpc: received message larger than max (18874373 vs. 17825792)"
+truncated protobuf: code=Internal details=0 msg="grpc: failed to unmarshal the received message: proto:\u00a0cannot parse invalid wire-format data"
+empty put: code=InvalidArgument details=1 msg="invalid request: a write needs a session and a sequence of at least 1"
+empty op: code=InvalidArgument details=1 msg="invalid request: operation 0 is empty"
+bad consistency: code=InvalidArgument details=1 msg="invalid request: unknown consistency"
+long key: code=InvalidArgument details=1 msg="invalid request: key has 2000 bytes, the limit is 1024"
+scan limit: code=InvalidArgument details=1 msg="invalid request: scan limit is above 1000"
+16 MiB cluster ID: log grew by 83886223 bytes; code=Unavailable details=0 msg="error reading from server: connection error: COMPRESSION_ERROR"
+client get, 18 MiB key: ErrUnavailable after 5s
+client put, 18 MiB value: ErrInvalid after 0s
+client batch, 4M one-byte keys: ErrUncertain after 5.5s
