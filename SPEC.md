@@ -132,9 +132,9 @@ The leader counts itself only after `Persisted`. It finds the largest N where a 
 2. Record `readIndex = commitIndex` and assign the read to the **next** heartbeat round. A round that has already been sent cannot confirm it.
 3. The read is confirmed when a majority, including self, answers that round or a later one in the same term. A log-mismatch rejection of a request of the same term still counts, also from a peer with an empty log, because it recognises the leader. A refusal of a request of an earlier term never counts (section 5.4).
 4. Wait until the local applied index is at least `readIndex`, then read the state machine.
-5. On loss of leadership, all pending reads fail. A failed read is always safe to retry.
+5. On loss of leadership, every read that is not confirmed yet fails. A failed read is always safe to retry. A confirmed read may finish, although the node is a follower by then: the majority answered after the read had arrived, so `readIndex` covers every write acknowledged before it. Step 4 still holds for it.
 
-Reads that arrive together share one round.
+Reads that arrive together share one round. A read counts against the bound from its admission until it finishes or is cancelled, so also while it waits for the applier.
 
 Read modes:
 
@@ -152,7 +152,7 @@ No clock-based leases.
 
 ```text
 data/
-  IDENTITY                       format version, cluster ID, node ID
+  IDENTITY                       format version of the directory, cluster ID, node ID
   LOCK                           flock; a second process refuses to start
   meta                           term, vote, CRC
   wal/<seq>-<firstIndex>.seg
@@ -164,43 +164,55 @@ data/
 
 ### 6.2 Metadata
 
-Written only when term or vote changes: write `meta.tmp`, fsync it, rename over `meta`, fsync the directory. A bad CRC in `meta` is corruption, so the node refuses to start. When one step changes both metadata and log, metadata is synced first.
+Written only when term or vote changes: write `meta.tmp`, fsync it, rename over `meta`, fsync the directory. A bad CRC in `meta` is corruption, so the node refuses to start. Each start writes the file again (section 6.5). When one step changes both metadata and log, metadata is synced first.
 
 ### 6.3 Log format
 
 - Segment header: magic, format version, segment sequence, `prevIndex`, `prevTerm`, header CRC.
-- **One frame per fsync.** Frame header: magic, payload length, first index, entry count, payload CRC32C, header CRC32C. Payload: length-prefixed entries, each with index, term, type and data.
+- The format version is 2. A directory or a segment of another version is refused with a message that names both versions. It is not taken for corruption, nothing is changed, and there is no migration.
+- **One frame per fsync.** Frame header: magic, payload length, first index, entry count, payload CRC32C, header CRC32C. The header CRC also covers the segment sequence and the offset of the frame in the file. They are not stored. So a frame is valid only at its own place, and a copy of it inside a value is not a frame. Payload: length-prefixed entries, each with index, term, type and data.
 - The next frame is written only after the previous frame's fsync succeeded.
 - A frame payload holds at most 16 MiB, a constant of the format. A larger batch is split into several frames, each synced before the next is written, and nothing of the batch is released before the last sync. A crash may keep a prefix of it.
+- An initialised directory always has at least one segment. Initialisation creates the first one before `IDENTITY`.
 - Rotate at 16 MiB. Finish and sync the old segment, then create the new one. In every new segment, write and fsync the header, then fsync the directory, before the first frame is written.
 - Length fields are bounded before any allocation.
 - The Raft log is the only write-ahead log. An in-memory index holds uncompacted entries.
 
 ### 6.4 Truncation
 
-Delete whole later segments from newest to oldest, and fsync the directory after each deletion. Then truncate the boundary segment and fsync it. A crash at any point leaves a valid prefix.
+Delete whole later segments from newest to oldest, and fsync the directory after each deletion. The first segment stays, if need be without entries. Then truncate the boundary segment and fsync it. A crash at any point leaves a valid prefix.
 
 If the cut falls inside a frame that holds several entries, the segment is not shortened in place, because that would mean rewriting a synced frame. Write the header and the entries to keep to a temporary file, with one fsync per frame, rename it over the segment, and fsync the directory. A crash leaves either the old segment or the new one.
 
-One directory fsync after several deletions is not enough: unsynced deletions may survive a crash in any combination and leave a gap. The same rule applies when the whole log is discarded (newest to oldest) and when it is compacted (oldest to newest).
+One directory fsync after several deletions is not enough: unsynced deletions may survive a crash in any combination and leave a gap. The same rule applies when the whole log is discarded (newest to oldest) and when it is compacted (oldest to newest). When it is discarded, the new segment is created first, with the next sequence number, and then the old ones are deleted.
 
 ### 6.5 Recovery
 
+**Nothing found at a start is known to be durable.** The last fsync of the process before may have failed. The data is then readable, but the kernel can have marked it clean, and a second fsync reports success without writing it. The same holds for names and the fsync of a directory. So recovery never fsyncs what it found. It writes `IDENTITY`, `meta`, the newest snapshot and the accepted content of the last segment to new files: temporary file, fsync, rename, fsync the directory. Older segments and snapshots need no copy, because nothing is written after a failed fsync. Copying the snapshot takes time and free space in proportion to its size.
+
 1. Take the lock, check identity, read `meta`, and remove `*.tmp`.
 2. Load and verify the newest snapshot, if any.
-3. Scan segments in order. Check continuity of index, `prevIndex` and `prevTerm`. On an invalid segment header:
-   - **Last segment, and no valid frame exists anywhere in the file:** treat it as an unfinished creation. Copy the file to `quarantine/`, log a warning, increment a metric, delete it, fsync the directory.
+3. No segment at all is corruption: refuse to start. Otherwise scan the segments in order. Check continuity of sequence, index, `prevIndex` and `prevTerm`. Where a segment does not continue the one before:
+   - **It starts at or before the snapshot index:** the segments before it are leftovers of an unfinished compaction or discard. Delete them once all checks are done.
+   - **Otherwise:** corruption. Refuse to start.
+
+   On an invalid segment header:
+   - **Last segment but not the only one, and no valid frame exists anywhere in the file:** treat it as an unfinished creation. Copy the file to `quarantine/`, log a warning, increment a metric, delete it, fsync the directory.
    - **Any other case:** corruption. Refuse to start.
 4. On an invalid frame:
-   - **Any valid frame exists after it:** corruption. The bad frame must have been synced. Refuse to start.
+   - **Any valid frame exists after it:** corruption. The bad frame must have been synced. Refuse to start. Valid means valid at its own place (section 6.3), so bytes within the torn frame do not count. The search reads the rest of the file about once.
    - **Not in the last segment:** corruption. Refuse to start. A segment before an unfinished one does not count as the last segment.
-   - **It is the final frame:** treat it as a torn write. Copy the bytes to `quarantine/`, log a warning, increment a metric, truncate, sync.
+   - **It is the final frame:** treat it as a torn write. Copy the bytes to `quarantine/`, log a warning, increment a metric, and leave them out of the new last segment.
 5. Compare the log with the snapshot's (index, term). The log matches if it holds that entry, or if its first segment starts right after it with an equal `prevIndex` and `prevTerm`. If it does not match and the log ends before the snapshot index or has a different term there, discard the log and start from the snapshot. This is the state left by a crash during snapshot installation. A log that starts after `snapshot index + 1` is a gap: go to step 6.
 6. If neither the snapshot nor the log covers a needed prefix, refuse to start.
 
 Recovery checks the snapshot and every segment before it changes the log or deletes a segment. If anything is corrupt, it refuses to start and leaves all segments as they were.
 
-**Residual risk, to be documented:** bit rot in the final synced frame looks the same as a torn write. The bytes are quarantined and the event is loud, but that node may drop an entry it had acknowledged.
+**Residual risks, to be documented:**
+
+- Bit rot in the final synced frame looks the same as a torn write. The bytes are quarantined and the event is loud, but that node may drop an entry it had acknowledged.
+- A missing last segment is not detected, because nothing records which segment is the newest. A missing segment in the middle, or a log without any segment, is.
+- A CRC is no signature. Somebody who can predict the segment and the offset at which a value will be stored can forge a frame in it. If that write is then torn, the node refuses to start. It never accepts the forged frame as an entry.
 
 ### 6.6 Failure model
 
@@ -212,16 +224,21 @@ Not covered: Byzantine nodes, disks that lie about fsync, loss of a majority's d
 
 `kill -9` tests do not test power loss, because the page cache survives. Power loss is tested only in simulation, with the memory filesystem that drops unsynced data. State this wherever durability evidence is described.
 
+Two cases need a failed fsync of a directory, then a restart of the process, and then a power loss. Neither has a simple repair:
+
+- **A removed segment comes back.** After a compaction or a discard, the snapshot covers it, and recovery deletes it. After a truncation it can contradict the segments written since. Recovery cannot tell this from corruption and refuses to start. The node loses nothing silently, but it stays down.
+- **The data directory disappears.** The fsync of its parent failed when it was created. Its name cannot be made again as for a file, because it may be a mount point. The node then refuses the missing directory, or counts as wiped with `--init-if-empty`.
+
 ### 6.7 Sync modes
 
 `always` is the default. `never` exists only for benchmarks, prints a warning at startup and is shown in status.
 
 ## 7. Snapshots
 
-- Trigger after 10,000 applied entries or 64 MiB of log, both configurable per node, plus an admin command.
+- Trigger after 10,000 applied entries or 64 MiB of log, both configurable per node, plus an admin command. Calls that arrive while a snapshot is being saved share the next one. It covers what was applied when each of them began.
 - The applier makes a shallow copy of the map and sessions (values are immutable), so consensus is not blocked. A worker encodes and writes it.
 - File: header with format version, last included index and term, sessions, sorted key-value pairs, whole-file CRC32C. Each session is stored with its last sequence, last-used index and stored result, exactly as computed at apply time.
-- Write to a temporary file, fsync, rename, fsync the directory, **read back and verify**, and only then compact. The core decides how far, and emits `CompactTo`. Keep a tail of 1,000 entries so slightly slow followers do not need a snapshot. Delete only whole segments.
+- Write to a temporary file, fsync, **read back and verify**, rename, fsync the directory, and only then compact. A file that fails the check never gets its final name, so the older snapshot and the log stay usable. A damaged file that has a final name is corruption, and the node refuses to start. The core decides how far, and emits `CompactTo`. Keep a tail of 1,000 entries so slightly slow followers do not need a snapshot. Delete only whole segments.
 - InstallSnapshot is a client-streaming RPC with bounded chunks. The receiver writes a temporary file, syncs and verifies it, then gives the core one `Recv` whose InstallSnapshot request names this staged file. If the core emits `Install`, the driver first makes the staged file the current snapshot, durably, and then changes the log. Otherwise the driver deletes the staged file.
 - The core ignores a snapshot at or below its `commitIndex`. If the log contains the snapshot's last (index, term), it keeps the suffix. Otherwise it discards the whole log.
 - An incoming snapshot has a size limit, by default 1 GiB. A larger one is refused with an error, before or while it is received, and the current snapshot, the log and the state stay as they are. The limit applies to received files only, so a cluster whose snapshots outgrow it cannot bring back a follower that needs one. **Set it (`snapshot.max_incoming_bytes`) above the expected data size on every node.** A node whose own snapshot exceeds its limit logs an error and counts it in a metric, but keeps the snapshot and goes on.
@@ -256,8 +273,8 @@ Commands: `BARRIER`, `REGISTER_SESSION`, `PUT`, `DELETE`, `CAS`, `BATCH`. State:
 - **Applier goroutine:** applies in index order and completes waiters.
 - **One sender goroutine per peer**, with bounded queues. Heartbeats may be dropped and replaced by newer ones.
 - Waiters are keyed by index and term. If a different term is applied at that index, the proposal definitely did not commit there. On step-down, unresolved waiters return `OUTCOME_UNKNOWN`.
-- At most 4,096 pending proposals. Beyond that, return `RESOURCE_EXHAUSTED` before proposing.
-- Shutdown: stop accepting requests, fail waiters, stop the loop, close files, join every goroutine. goleak checks this.
+- At most 4,096 pending proposals, and at most `limits.pending_bytes` of commands in them, by default 64 MiB. Beyond either, return `RESOURCE_EXHAUSTED` before proposing. A configuration whose byte limit is below the largest possible entry is refused.
+- Shutdown: stop accepting requests, fail waiters, stop the loop, close files, join every goroutine. goleak checks this. The first storage error is reported and gives a non-zero exit code, also if it happens after shutdown has begun or in the snapshot worker.
 
 Defaults: tick 10 ms, heartbeat 50 ms, election timeout 500 to 1000 ms. Reject a configuration whose minimum election timeout is less than 5 heartbeats.
 
@@ -307,6 +324,9 @@ CLI: `put`, `get`, `delete`, `cas`, `batch`, `scan`, `status`, `members`, `leade
 - Single-threaded, virtual time, one seed. It runs the real core, driver, log, snapshot store and state machine. Only the network, clock and filesystem are simulated.
 - Faults: drop, delay, duplicate and reorder messages; symmetric and one-way partitions; crash and restart; clock-rate differences; fsync errors; crash at every filesystem call.
 - `vfs` memory filesystem on crash: unsynced data may be lost, partly kept or torn, and an unsynced rename, creation or deletion may be undone. Unsynced name changes survive in any combination, not only in the order they were made.
+- After a failed fsync of a file or a directory, the changes stay visible or vanish, chosen by the seed. In both cases no later fsync makes them durable. Only writing the data or changing the name again does.
+- Some faults aim at calls that are hit too rarely by chance: truncation, and file creation, write and rename during recovery. The activity report counts them.
+- A node may refuse to start only in the truncation case of section 6.6, and only if the filesystem confirms that a removed segment came back. Every such refusal is counted. Any other one fails the run.
 - A failure prints the seed and an event trace. `make sim SEED=n` replays it, and two runs of the same seed must produce the same trace hash.
 
 Check after every event: election safety; leader append-only; log matching; leader completeness; state-machine safety; commit and applied index never go backwards in one run; every acknowledged write is in every later leader's log. After healing, the cluster must elect a leader, commit a new write and converge within a bounded virtual time.

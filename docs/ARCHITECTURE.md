@@ -97,11 +97,13 @@ Differences from the figure, all required by SPEC section 5: a timeout starts a 
 | `waiters.go` | pending proposals, the applied index that readers wait for |
 | `observe.go`, `metrics.go` | timing of appends and syncs, the metrics interface |
 
-**A write.** `Propose` takes one of the `pending_proposals` slots, or fails with `OVERLOADED`. The loop collects everything that is waiting into one batch, and the driver syncs it once. The waiter is registered under its index and term before the batch is applied. If the applier reaches that index with the same term, the caller gets the stored result. With another term, the proposal was replaced (`PROPOSAL_DROPPED`). If leadership is lost first, the outcome is `OUTCOME_UNKNOWN`.
+**A write.** `Propose` takes one of the `pending_proposals` slots and as many of the `pending_bytes` as its command has, or fails with `OVERLOADED`. It keeps both until the outcome is known, also if the client has left. The loop collects everything that is waiting into one batch, and the driver syncs it once. The waiter is registered under its index and term before the batch is applied. If the applier reaches that index with the same term, the caller gets the stored result. With another term, the proposal was replaced (`PROPOSAL_DROPPED`). If leadership is lost first, the outcome is `OUTCOME_UNKNOWN`.
 
-**A linearizable read.** `Barrier` gets a read index from the core, which needs a quorum round that started after the read, and then waits until the applier has reached that index. Only then does the handler read the map. In `log` mode the read commits a `BARRIER` entry instead.
+**A linearizable read.** `Barrier` gets a read index from the core, which needs a quorum round that started after the read, and then waits until the applier has reached that index. It holds a slot from the start to the end, so that a slow applier cannot collect reads without bound. If the node loses its leadership while a confirmed read waits for the applier, the read may finish. Only then does the handler read the map. In `log` mode the read commits a `BARRIER` entry instead.
 
-**Shutdown.** New work is refused, the loop stops, the waiters are ended, the transport closes, the applier and the snapshot worker end, and the storage is closed last. A write that was never proposed ends as `SHUTTING_DOWN`, any other as `OUTCOME_UNKNOWN`. A fatal error takes the same path, and `cmd/panchd` ends the process with exit code 1.
+**Shutdown.** New work is refused, the loop stops, the waiters are ended, the transport closes, the applier and the snapshot worker end, and the storage is closed last. A write that was never proposed ends as `SHUTTING_DOWN`, any other as `OUTCOME_UNKNOWN`. A fatal error takes the same path, and `cmd/panchd` ends the process with exit code 1. The first error counts, also if it comes from a sync that was under way when the shutdown began.
+
+**A snapshot on request.** One snapshot is saved at a time. Callers that arrive meanwhile share the next one, whose image is made after they asked.
 
 | Property | Test |
 |---|---|
@@ -109,8 +111,30 @@ Differences from the figure, all required by SPEC section 5: a timeout starts a 
 | Pending proposals and a follower's backlog are bounded | `TestPendingProposalsAreBounded`, `TestFollowerBacklog` (node) |
 | Stopping during writes, snapshots and elections neither hangs nor leaks | `TestShutdownRaces` (node), `TestStopUnderLoad` (server) |
 | A node that does not lead refuses at once, also while it waits for its disk | `TestFollowerRefusesDuringASlowSync` (node) |
+| Pending proposals are bounded by bytes, and reads until they end | `TestPendingBytesAreBounded`, `TestWaitingReadsAreBounded` (node) |
 | A failed sync stops the node | `TestFailedSyncStopsTheNode` (node) |
+| A storage error after the start of a shutdown is still reported | `TestLateStorageErrorIsReported` (node), `TestExitCodeOfALateStorageError` (panchd) |
+| Snapshot calls share the next snapshot, which covers what was applied when they began | `TestSnapshotCallersShareTheNext` (node) |
+| A confirmed read that outlives the leadership never sees a state older than its index | `TestConfirmedReadAfterStepDown` (node) |
+| Compaction frees the log that was read at the start | `TestStartupLogIsReleased` (node) |
 | A snapshot above the incoming limit is reported | `TestSnapshotAboveTheIncomingLimit` (node) |
+
+## Recovery
+
+`node.OpenStorage` recovers a data directory, in production and in the simulator. It trusts nothing that it finds to be durable: a failed sync leaves data that can be read but is never written. So it writes the identity, the metadata, the newest snapshot and the last segment again, each to a new file that replaces the old one.
+
+A frame is valid only in its segment and at its offset, because the checksum of its header covers both. So recovery can tell a torn write from damage before a synced frame, whatever bytes a client has stored.
+
+| Property | Test |
+|---|---|
+| What a node starts with survives a power loss right after the start, whichever call failed before | `TestRecoveredStateIsDurable`, `TestInitializedNodeIsDurable` (node) |
+| The name of a new segment and of `meta` is durable before the node acts on it | `TestSegmentName`, `TestMetaName` (node) |
+| A copy of a frame in a torn value is no frame, and damage before a synced frame is corruption | `TestEmbeddedFrame`, `TestDamageBeforeASyncedFrame` (wal) |
+| Recovery reads the log a bounded number of times | `TestRecoveryReadsAreLinear` (wal) |
+| Another format version is refused as such, and nothing changes | `TestOlderVersion` (wal), `TestOlderFormat` (node) |
+| A log without segments or with a gap is refused; a missing last segment is not noticed | `TestMissingSegments` (node) |
+| A segment that comes back is deleted behind the snapshot, and refused after a truncation | `TestReturnedSegmentBehindTheSnapshot`, `TestReturnedSegmentAfterTruncation` (node) |
+| A snapshot that fails its check never gets a final name | `TestReadBackFailure` (node) |
 
 ## Peer transport
 

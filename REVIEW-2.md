@@ -24,6 +24,8 @@ Reviewed: commit 1563efa on `review/round-1`. `REVIEW.md` was not read. No repos
 
 ## C1 (High): recovery trusts data whose fsync failed
 
+**Status (step 8a):** FIXED. The memory filesystem now models failed syncs of data and of names (D115). Recovery writes what it relies on to new files (D116). Two cases that need a failed directory sync, a restart and a power loss have no simple fix and are documented in SPEC 6.6 (D120, D121). Tests: `TestFailedFileSync`, `TestFailedDirectorySync`, `TestRecoveredStateIsDurable`, `TestInitializedNodeIsDurable`, and mutation 26.
+
 **Where:** `internal/wal/recovery.go:84-92`. Hidden by `internal/vfs/memory.go:388-389`. The choice is D35 in DESIGN_DECISIONS.
 
 **Failure**
@@ -47,6 +49,8 @@ Step 3 is a retry of a failed fsync, spread over two processes. The comment in `
 **Limits:** this needs an fsync error, then a restart without a reboot, then a power loss. The behaviour of step 3 depends on the kernel and filesystem. I simulated it and did not reproduce it on a real disk.
 
 ## C2 (High): one batch request can exhaust a node's memory
+
+**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
 
 **Where:** `internal/server/server.go:99` (17 MiB messages, no bound on concurrent requests), `internal/server/kv.go:152-164` (the batch is converted in full before `Check` at line 66).
 
@@ -73,6 +77,8 @@ A follower is affected in the same way as the leader, because decoding comes bef
 
 ## C3 (Medium): a value that contains a frame blocks recovery
 
+**Status (step 8a):** FIXED. The header checksum covers the segment and the offset (D117), and the format version is 2 (D118). Tests: `TestEmbeddedFrame`, `TestDamageBeforeASyncedFrame`, `TestSearchFindsEveryOffset`, `TestRecoveryReadsAreLinear`, `TestOlderVersion`.
+
 **Where:** `internal/wal/recovery.go:165-199`.
 
 **Failure**
@@ -88,6 +94,8 @@ The same search is quadratic if the value contains many valid frame headers with
 **Fix:** include the segment sequence and the frame offset in the header checksum, so that a frame is valid only at its own place. This changes the format. SPEC 6.5 says "any valid frame" and needs the same clarification.
 
 ## C4 (Medium): a snapshot is renamed before it is verified
+
+**Status (step 8a):** FIXED. A snapshot is verified under its temporary name. A damaged file with a final name is still refused. Tests: `TestReadBackFailure`, `TestSnapshotVerification`.
 
 **Where:** `internal/snapshot/store.go:142-156` and `73-78`.
 
@@ -106,6 +114,8 @@ The older snapshot and the complete log are still there, because nothing was pru
 
 ## C5 (Medium): missing segments are accepted without a warning
 
+**Status (step 8a):** FIXED. An initialised directory always has a segment, and none is corruption (D119). A missing last segment is not detected, and SPEC 6.5 says so. Tests: `TestMissingSegments`, `TestThereIsAlwaysASegment`.
+
 **Where:** `internal/wal/recovery.go:24-62`.
 
 **Failure**
@@ -123,6 +133,8 @@ A crash alone does not cause this, so it is outside the pure crash model. But th
 **Fix:** always keep at least one segment after initialization and after `Reset`, and treat zero segments in an initialized directory as corruption. To detect a lost last segment, record the newest segment sequence durably, or state in the documentation that this loss is not detected.
 
 ## C6 (Medium): malformed peer messages reach the core
+
+**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
 
 **Where:** `internal/transport/convert.go:80-96` (requests), `internal/transport/peer.go:211-223` (only the header of a reply is checked), assertions at `internal/raft/replication.go:111` and `:139`.
 
@@ -144,6 +156,8 @@ The comment on `checkAppend` says that a peer must not be able to cause a panic 
 
 ## C7 (Medium): two directory syncs in recovery are untested
 
+**Status (step 8a):** FIXED. Both tests exist, as `TestSegmentName` and `TestMetaName`. The two calls themselves are gone with C1. Mutations 23 and 24 remove the directory syncs that do their work now.
+
 **Where:** `internal/wal/recovery.go:65-67` and `internal/wal/meta.go:141-143`.
 
 Mutants B and D delete these calls. The unit tests and 2,000 random fault seeds pass for each. Both calls are needed:
@@ -156,6 +170,8 @@ Mutants B and D delete these calls. The unit tests and 2,000 random fault seeds 
 
 ## C8 (Medium): the etcd comparison is uneven
 
+**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+
 **Where:** `benchmarks/panch/client.go:48-52` and `108`, `benchmarks/etcd/main.go:45`, `benchmarks/run.py:220-226`.
 
 - **Request routing:** a PanchDB worker moves on only after an error, so after warm-up every request goes straight to the leader. The etcd client 3.6.5 uses `round_robin` over the three endpoints. About two thirds of its requests reach a follower first and need one more hop. The README does not say so. The effect favours PanchDB.
@@ -167,6 +183,8 @@ Mutants B and D delete these calls. The unit tests and 2,000 random fault seeds 
 Durability and read consistency are fair: etcd runs with its default fsync settings and linearizable reads, and the harness refuses tmpfs.
 
 ## C9 (Low): oversized client requests give the wrong error
+
+**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
 
 **Where:** `pkg/client/client.go:314-335`, `pkg/client/kv.go:109-128`.
 
@@ -184,6 +202,8 @@ Durability and read consistency are fair: etcd runs with its default fsync setti
 
 ## C10 (Low): pending proposals are bounded by count, not by bytes
 
+**Status (step 8a):** FIXED. `limits.pending_bytes`, by default 64 MiB (D123). Test: `TestPendingBytesAreBounded`.
+
 **Where:** `internal/node/node.go:319` (`slots.take` in `Propose`), SPEC line 259.
 
 **Failure:** the leader can still elect itself and send heartbeats, but its followers do not confirm entries, for example because their disks hang. Clients keep writing 1 MiB values, which are valid. Every proposal keeps its slot and stays in the log in memory.
@@ -194,6 +214,8 @@ Durability and read consistency are fair: etcd runs with its default fsync setti
 
 ## C11 (Low): refused peer messages are logged whole
 
+**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+
 **Where:** `internal/transport/grpc.go:163` and `internal/transport/serve.go:22-23`.
 
 **Failure:** a message for another cluster is logged with its complete cluster ID, which can fill the message. One message with a 16 MiB ID made the log grow by 83,886,223 bytes. The same text goes into the gRPC status, which broke the connection with `COMPRESSION_ERROR`. There is also no rate limit, so a node with a wrong `cluster_id` adds a warning for every heartbeat it sends.
@@ -203,6 +225,8 @@ Durability and read consistency are fair: etcd runs with its default fsync setti
 **Fix:** refuse a cluster ID above the 1 KiB limit without printing it, and log each refused sender once, as `tooLarge` does.
 
 ## C12 (Low): storage faults that the random simulator never produces
+
+**Status (step 8a):** FIXED. A missing prefix is an error, tested by `TestMissingPrefixIsAnError`. Random seeds now reach faults in `Truncate`, and in `Create`, `Write` and `Rename` during recovery (D126). A run of 100 or more mixed seeds fails if one of these kinds is missing.
 
 I counted the injected faults over 558 seeds of the unmodified code (`x/census-base.log`):
 - **Never seen:** any fault in `Truncate`. During recovery: faults in `Create`, `Write` and `Rename`, so random runs never interrupt the quarantine copy. Directed tests in `internal/node` do cover crashes there.
@@ -216,6 +240,8 @@ A related gap at line 144: images are compared only if one was recorded at exact
 
 ## C13 (Low): what the benchmark reports leave out
 
+**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+
 - **Mixed latencies:** `benchmarks/plot.py:26-38` merges reads and writes into one histogram before taking percentiles. In the 95/5 mix the p50 describes only reads and the p99 mostly writes. **Fix:** report them separately. The raw files already have both.
 - **Closed loop:** each worker waits for its reply before the next request. During a stall no new requests are issued, so the p99 understates what clients with a fixed rate would see. The README does not mention this. **Fix:** say so.
 - **Recovery times:** the follower restarts after `kill -9`, so the log is read from the page cache. A restart after a reboot will be slower. **Fix:** say so.
@@ -224,6 +250,8 @@ A related gap at line 144: images are compared only if one was recorded at exact
 ---
 
 ## Mutations
+
+**Status (step 8a):** B, D and K are in the catalogue as 23, 24 and 25. `TestCrashDuringSyncTears` covers U. `TestCompactBeforePrune` pins the order of M. X stays as it is: the file is synced before its rename, so nothing is exposed early.
 
 I invented 24 mutations. Each ran against `./internal/... ./tests/sim ./tests/linear ./cmd/...`. 18 were caught and 6 survived. The survivors then ran on 1,000 to 2,000 random fault seeds each, and all of them passed again.
 

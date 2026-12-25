@@ -8,6 +8,8 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 
 ### X1 · Medium · Shutdown hides a failed WAL sync
 
+**Status (step 8a):** FIXED. The first storage error is recorded apart from the stop signal, also when it comes from the snapshot worker, and `panchd` exits with code 1. Tests: `TestLateStorageErrorIsReported`, `TestExitCodeOfALateStorageError`.
+
 **Where** — `internal/node/node.go:257–285`, `internal/node/loop.go:84–86,153–159`, `cmd/panchd/main.go:131–136`.
 
 **Failure** — A leader is syncing a proposal when shutdown calls `stop(nil)`. That consumes `stopOnce`. When the sync fails, the driver returns no effects and the loop calls `stop(err)`. The second call cannot record or log the error. The caller correctly gets an unknown outcome, but `Stop` returns nil and the daemon can exit successfully after a storage failure.
@@ -17,6 +19,8 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 **Suggested fix** — Use the once guard to close the stop signal. Record the first non-nil worker error independently and include it in the result after joining all workers. Include the snapshot worker's join path in `internal/node/apply_loop.go:118–124`, which currently only logs a late error. Exercise both orders of shutdown and the failure. Never retry the sync.
 
 ### X2 · Low · Status can report an impossible applied index
+
+**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
 
 **Where** — `internal/server/cluster.go:28–35`, `internal/server/kv.go:25–31`, `internal/node/loop.go:170–188`.
 
@@ -28,6 +32,8 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 
 ### X3 · Medium · A read waiting for apply survives loss of leadership
 
+**Status (step 8a):** REJECTED. The majority confirmed the leadership after the read had arrived, so its index covers every write acknowledged before, and the result is linearizable. SPEC 5.6 now says that a confirmed read may finish after a step-down. `TestConfirmedReadAfterStepDown` checks that such a read never sees a state older than its index.
+
 **Where** — `internal/raft/read.go:55–70,94–103`, `internal/node/loop.go:191–206,246–253`, `internal/node/node.go:364–375`, `internal/node/waiters.go:132–148`.
 
 **Failure** — A leader commits its no-op but the applier stalls before applying it. A majority confirms the read's round. The core and loop retire the read and the handler waits on the applied index. The leader loses quorum and steps down. The handler only watches apply progress, caller cancellation and shutdown. Once the gate opens it returns success as a follower. SPEC §5.6 step 5 requires failure of pending reads. This violates that requirement if pending includes waiting for apply, as the order of steps 4 and 5 suggests. The quorum had already confirmed the read, so this sequence alone does not show a stale result.
@@ -37,6 +43,8 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 **Suggested fix** — Carry a leadership term and loss signal from confirmation through the apply wait. Fail the old term's pending barriers on step-down, including a confirmation and role change in one driver batch. A role-only recheck misses loss followed by re-election.
 
 ### X4 · Medium · Confirmed reads escape the pending-read bound
+
+**Status (step 8a):** FIXED. A read holds a slot from its admission until it finishes or is cancelled (D125). Test: `TestWaitingReadsAreBounded`.
 
 **Where** — `internal/raft/read.go:16–25,55–70`, `internal/node/loop.go:191–206`, `internal/node/node.go:349–375`, `internal/server/kv.go:173–191`.
 
@@ -48,6 +56,8 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 
 ### X5 · Medium · Restart pins compacted log data in memory
 
+**Status (step 8a):** FIXED. The node drops its view of the startup log once the core is built. Test: `TestStartupLogIsReleased`.
+
 **Where** — `internal/node/storage.go:211–218`, `internal/node/node.go:205–226`, `internal/wal/log.go:70–82,182–201`.
 
 **Failure** — Startup stores a view of the recovered log in `Storage.Restored.Entries`. The node keeps the Storage object after constructing the core. Later compaction replaces the WAL and core slices, yet that startup view still references all original command data, including overwritten values. Retention scales with the log present at restart and lasts for the lifetime of that node. It does not grow by another copy on each compaction.
@@ -57,6 +67,8 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 **Suggested fix** — Drop the production node's reference to the restored entry slice after successful core initialization. Keep the startup metadata used for reporting. Add a restart-and-compact case to memory tests.
 
 ### X6 · Medium · A torn final write can prevent restart when a value contains a WAL backup
+
+**Status (step 8a):** FIXED, together with C3 of REVIEW-2.md. A frame is valid only at its own place (D117, D118). Tests: `TestEmbeddedFrame`, `TestDamageBeforeASyncedFrame`, `TestRecoveryReadsAreLinear`.
 
 **Where** — `internal/wal/recovery.go:165–199`, called from `internal/node/storage.go:202–209`. This is a conflict between the recovery rule in SPEC §6.5 and the failure model in §6.6.
 
@@ -68,6 +80,8 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 
 ### X7 · Low · Configuration bypasses the 4,096 pending-proposal ceiling
 
+**Status (step 8a):** DEFERRED to step 8b, as planned by the owner.
+
 **Where** — `internal/config/config.go:229–242`, `internal/server/server.go:167–175`, `internal/node/node.go:137–166,319–323`.
 
 **Failure** — SPEC §9 says at most 4,096 proposals. Validation only enforces positivity. With `limits.pending_proposals` set to 4,097, hold the leader's WAL sync and submit small commands while the first is stuck. The caller's cancellation leaves the slot held while the command can still commit. The node accepts proposal 4,097, exceeding the specified memory bound. Default configuration respects the ceiling.
@@ -78,6 +92,8 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 
 ### X8 · Medium · Canceled snapshot calls accumulate during a slow save
 
+**Status (step 8a):** FIXED. Reproduced first: with one save stuck, the requests of 500 cancelled calls were all still held. Waiting callers now share the next snapshot (D124). Test: `TestSnapshotCallersShareTheNext`.
+
 **Where** — `internal/node/apply_loop.go:104–113,142–151,192–211,249–275`, `internal/server/cluster.go:101–110`.
 
 **Failure** — Start a manual snapshot and stall its worker during image encoding or file sync. Each subsequent TriggerSnapshot call can hand a request to the applier. It appends the request to `s.waiting` and returns from `startIfDue` because `s.saving` is true. The RPC can then time out. Nothing removes its request or buffered reply channel. A single caller repeating this sequence can grow the slice for the duration of the stall, even with only one live RPC at a time. The list is eventually released if saving resumes.
@@ -87,6 +103,8 @@ Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against 
 **Suggested fix** — Coalesce callers waiting for the next snapshot onto a shared completion signal and result, or bound admission and remove canceled waiters. Preserve the requirement that the image covers the position applied when each call began.
 
 ## Additional mutation trials
+
+**Status (step 8a):** M1, M4 and M5 are in the catalogue as 20, 21 and 22, each with a named detector. M3 and M7 are DEFERRED to step 8b, as planned by the owner.
 
 Each trial makes one change outside the catalogue in `tests/mutations/manifest.tsv`. For example, M1 ran as `GOMAXPROCS=5 SIM_SEEDS=1-1000 go test -overlay .experiments/M1.json -count=1 -timeout 4m ./...`. Each later trial used its own numbered overlay. A survivor passed this command. The race run, extra probes and real-process tests are separate.
 
