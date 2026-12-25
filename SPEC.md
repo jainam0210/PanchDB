@@ -336,9 +336,10 @@ Named scenarios are also required: paper Figures 7 and 8, split vote, stale cand
 - **Fuzzing:** log, snapshot and command decoders.
 - **Race detector** on everything. **goleak** in the node, transport and client packages.
 - **Memory budget:** a test loads 100,000 keys of 100 bytes and fails above a limit set from the first honest measurement plus a margin.
-- CI runs a short seed set. A longer local run is recorded with its seed range and commit.
+- CI runs a short seed set, the real-process tests, and the image build with demo 1. A longer local run is recorded with its seed range and commit.
+- **Soak:** `make soak` runs mixed load and faults on real processes for 30 minutes, checks linearizability in windows, and compares the state of all nodes at the end. An inconclusive window is not a pass.
 
-`make check` = format, vet, lint, unit, race, short simulation. Until the simulator exists, `make check` prints that the simulation is not included, and `make sim` fails. `make e2e` = real processes. `make mutants`, `make sim-long`, `make bench`, `make demo-N`.
+`make check` = format, vet, lint, unit, race, short simulation. Until the simulator exists, `make check` prints that the simulation is not included, and `make sim` fails. `make e2e` = real processes. `make mutants`, `make sim-long`, `make soak`, `make bench`, `make demo-N`.
 
 ## 15. Benchmarks
 
@@ -346,6 +347,7 @@ Named scenarios are also required: paper Figures 7 and 8, split vote, stale cand
 - Matrix: 1, 3 and 5 nodes; read-only, write-only, 95/5 and 50/50; clients 1, 4, 16, 64; values 100 B, 1 KiB, 16 KiB. Full matrix for 3 nodes, a documented subset for the rest. Three trials each.
 - Separate experiments: sync `always` against `never`; the three read modes; added network delay through fault injection; group-commit batch size; failover (at least 20 leader kills: detection, election, first successful write, uncertain requests); recovery against log size, with and without a snapshot; compaction disk usage.
 - etcd comparison: same machine, three nodes, durable writes and linearizable reads on both sides, same generator through a small adapter. Explain the results; do not aim to win.
+- Every data directory must be on a disk. The scripts and load generators refuse tmpfs, where a sync is not durable, and record the filesystem of each directory.
 - State the main limitation in every report: all nodes share one laptop, one SSD and no real network.
 
 ## 16. Deployment

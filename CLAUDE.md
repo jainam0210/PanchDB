@@ -43,7 +43,7 @@ PanchDB is an educational, persistent, replicated key-value database in Go with 
 ## Commands
 
 ```text
-make check          everything CI runs; must pass before work is called done
+make check          format, lint, tests, race, short simulation; must pass before work is called done
 make unit | race    tests, without and with the race detector
 make lint           staticcheck
 make proto          regenerate internal/pb after a change in proto/
@@ -52,11 +52,15 @@ make build          binaries into bin/
 make sim            1,000 random fault seeds; make sim SEED=n replays one with its trace
 make sim-long       many seeds up to a time limit, recorded in tests/sim/results/
 make e2e            real processes: restarts, partitions, linearizability, memory budget
+make soak           mixed load and faults on real processes for BUDGET=30m, recorded in tests/integration/results/
 make mutants        break each rule and check that its test notices
+make demo-N         demonstrations 1 to 8; MODE=compose for Docker, NODES=5 for five nodes
+make bench-smoke    run every benchmark suite briefly; its numbers mean nothing
+make ops-test       tests of the Python scripts and the etcd adapter; not part of make check
 make help           all targets
 ```
 
-`make bench` and `demo-1` to `demo-8` fail with "not implemented yet" until their step adds them. Never make an unfinished target or command succeed.
+CI runs `make check`, `make e2e`, and the image build with demo 1. Never make an unfinished target or command succeed.
 
 For client and CLI work: `go run ./internal/server/fake/fakekv`, or `fake.New` in a test.
 

@@ -133,8 +133,22 @@ The handlers in `internal/server` check limits, encode a command and propose it.
 
 A write that is retried within a live session takes effect at most once.
 
+## Metrics
+
+`internal/node` measures through the interface `node.Metrics` and does not know Prometheus. `metrics.Node` implements it, and `cmd/panchd` serves the registry at `/metrics` on `metrics_listen`. The names, and what is easy to misread about them, are in `deployments/README.md`.
+
+| Property | Test |
+|---|---|
+| No method of the KV service and no error reason is counted as `other`, and an unknown outcome of a write is `uncertain`, not `failed` | `TestNoRealOutcomeIsCountedAsOther` (server) |
+| No label takes a value from outside | `TestNamesAndLabels` (metrics) |
+| A torn tail of 0 bytes is counted | `TestEmptyTornTailIsReported` (node) |
+
 ## Tests with real processes
 
 `make e2e` builds `panchd` and `panchctl` and runs `tests/integration`: restarts and failover under load, an isolated leader that is frozen while it is replaced, a follower that needs a snapshot, a lost reply, linearizability under random faults, and the memory budget. The raw measurement behind the memory limit is in `tests/integration/results/memory.txt`.
+
+`make soak` runs `TestSoak` for `BUDGET` (default 30 minutes): mixed load with kills, restarts, freezes, partitions, lossy links and frequent snapshots. The history is checked in windows of a second or two. Each window uses keys that nobody has written before, so it can be checked alone. An inconclusive window fails the run. At the end every node takes a snapshot at the same index, and the files must be equal byte by byte, which covers values, sessions and stored results. Then all nodes are killed, restarted and compared again. Node 1 is never restarted, so a leak would show in its memory and goroutines, which are recorded every 10 seconds in `tests/integration/results/soak.csv`.
+
+In the recorded run, the memory of node 1 rises and falls with the retained log, which the node keeps in memory until a snapshot lets it compact. It does not follow the time: the correlation of the heap is 0.83 with the log size and 0.07 with the time, after the first minute. The number of goroutines stays level. The number of keys grows during the run, because every window writes new ones. The run cannot exclude a leak so slow that 30 minutes do not show it.
 
 These tests use `kill -9`, which does not test a power loss: the page cache survives it. Only the simulator drops data that was not synced. The random runs are not a schedule that replays exactly. A seed fixes the calls and faults, not how the processes interleave.
