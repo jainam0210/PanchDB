@@ -1,8 +1,11 @@
+import platform
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import topology
 from cluster import Cluster, wait_for
 
 
@@ -22,6 +25,35 @@ class TestCluster(unittest.TestCase):
             self.assertTrue(c.running("test"))
             c.terminate("test")
             self.assertFalse(c.running("test"))
+
+    def test_dying_process_still_counts_as_running(self):
+        # After kill -9 the main thread is a zombie while another one can still
+        # finish an fsync. Until that ends, the process holds its ports and lock.
+        # Here the main thread ends alone (exit, not exit_group).
+        number = {"x86_64": 60, "aarch64": 93}[platform.machine()]
+        code = ("import ctypes, threading, time; threading.Thread(target=time.sleep, args=(60,)).start(); "
+                f"ctypes.CDLL(None).syscall({number}, 0)")
+        with tempfile.TemporaryDirectory() as d:
+            c = Cluster(directory=Path(d))
+            c.launch("test", [sys.executable, "-c", code])
+            pid = c.children["test"].pid
+            wait_for("a zombie main thread", lambda: ") Z " in Path(f"/proc/{pid}/stat").read_text())
+            try:
+                self.assertTrue(c.running("test"))
+            finally:
+                c.children["test"].kill()
+            wait_for("the end", lambda: not c.running("test"))
+            c.children["test"].wait(timeout=10)
+
+    def test_checked_in_files_are_generated(self):
+        with tempfile.TemporaryDirectory() as d:
+            for n in (3, 5):
+                topology.generate(n, Path(d))
+            files = [p.relative_to(d) for p in Path(d).rglob("*") if p.is_file()]
+            self.assertEqual(len(files), 3 + 5 + 2 + 2)
+            for name in files:
+                self.assertEqual((topology.ROOT/name).read_text(), (Path(d)/name).read_text(),
+                                 f"{name}: run python3 scripts/topology.py")
 
     def test_deadline(self):
         with self.assertRaises(TimeoutError):

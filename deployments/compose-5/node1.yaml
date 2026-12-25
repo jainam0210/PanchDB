@@ -6,7 +6,8 @@ client_listen: 0.0.0.0:8001
 metrics_listen: 0.0.0.0:9001
 fault_injection: true
 sync: always
-snapshot: {entries: 10000, log_bytes: 67108864, tail_entries: 1000}
+snapshot: {entries: 10000, log_bytes: 67108864, tail_entries: 1000, max_incoming_bytes: 1073741824}
+limits: {group_commit_events: 1024}
 members:
   - {id: 1, peer_address: "node1:7001", client_address: "node1:8001"}
   - {id: 2, peer_address: "node2:7002", client_address: "node2:8002"}

@@ -10,7 +10,7 @@ CHECK_JOBS ?= 3
 TEST_TIMEOUT ?= 10m
 
 .PHONY: help build tools proto proto-check fmt fmt-check vet lint unit race tidy-check \
-	docs-check check sim sim-long e2e mutants bench clean
+	docs-check check sim sim-long e2e soak mutants bench clean
 
 help: ## list the targets
 	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-13s %s\n", $$1, $$2}'
@@ -87,11 +87,13 @@ else
 endif
 
 # The source hash names the code even before it is committed.
+SOURCES := git ls-files -co --exclude-standard -- '*.go' go.mod go.sum | sort | xargs sha256sum | sha256sum | cut -c1-64
+
 sim-long: ## run SEEDS=first-last for at most BUDGET, and record the result
 	@mkdir -p $(SIM_RESULTS)
 	@{ date -u +'date: %Y-%m-%dT%H:%M:%SZ'; \
 	echo "commit: $$(git describe --always --dirty --abbrev=12)"; \
-	echo "sources: $$(git ls-files -co --exclude-standard -- '*.go' go.mod go.sum | sort | xargs sha256sum | sha256sum | cut -c1-64)"; \
+	echo "sources: $$($(SOURCES))"; \
 	echo "host: $$(go version | cut -d' ' -f3-), $$(nproc) CPUs"; \
 	echo "seeds: $(SEEDS), at most $(BUDGET)"; \
 	SIM_SEEDS=$(SEEDS) SIM_BUDGET=$(BUDGET) $(SIM_TEST) -timeout 24h | $(SIM_FILTER); } | tee $(SIM_RESULTS)/long.txt
@@ -107,24 +109,35 @@ e2e: ## test real processes; E2E_SEED=n sets the first seed, E2E_RACE=1 builds t
 	@PANCHDB_E2E=1 E2E_DIR=$(CURDIR)/bin/e2e E2E_SEED=$(E2E_SEED) \
 	go test -count=1 -v -parallel 4 -timeout $(TEST_TIMEOUT) ./tests/integration | grep -v '^=== '
 
+SOAK_RESULTS ?= $(CURDIR)/tests/integration/results
+
+soak: ## mixed load and faults on real processes for BUDGET, recorded in tests/integration/results
+	@mkdir -p bin/e2e
+	@PANCHDB_E2E=1 E2E_DIR=$(CURDIR)/bin/e2e E2E_SEED=$(E2E_SEED) SOAK=$(BUDGET) SOAK_RESULTS=$(SOAK_RESULTS) \
+	SOURCES=$$($(SOURCES)) go test -count=1 -v -timeout 24h ./tests/integration -run '^TestSoak$$' | grep -v '^=== '
+
 CHECKS := fmt-check vet lint tidy-check docs-check proto-check unit race sim
 
-check: $(TOOLS_STAMP) ## everything CI runs; must pass before every commit
+check: $(TOOLS_STAMP) ## format, lint, tests, race, short simulation; must pass before every commit
 	@$(MAKE) --no-print-directory -j$(CHECK_JOBS) --output-sync=target $(CHECKS)
 	@echo "check: ok"
 
 # --- demos and benchmarks ---------------------------------------------------
 
 DEMOS := demo-1 demo-2 demo-3 demo-4 demo-5 demo-6 demo-7 demo-8
-.PHONY: $(DEMOS) bench-etcd plots ops-test
+.PHONY: $(DEMOS) bench-etcd bench-smoke plots ops-test
 $(DEMOS): build $(if $(filter compose,$(MODE)),image)
 	go build -o bin/probe ./scripts/demo/probe
 	go test -c -o bin/history ./scripts/demo
-	python3 scripts/demo/$(patsubst demo-%,%,$@).py --mode $(MODE)
+	python3 scripts/demo/$(patsubst demo-%,%,$@).py --mode $(MODE) --nodes $(NODES)
 
 EXPERIMENT ?= matrix
 bench: build $(if $(filter all etcd,$(EXPERIMENT)),bench-etcd) ## run a native SPEC 15 suite, set EXPERIMENT=all for all suites
 	python3 benchmarks/run.py $(EXPERIMENT)
+
+bench-smoke: build bench-etcd ## check that every suite works; its numbers mean nothing and stay in .cache
+	python3 benchmarks/run.py --smoke all
+	for d in .cache/bench-smoke/*/; do python3 benchmarks/plot.py "$$d" "$$d/plots"; done
 
 bench-etcd: ## build the comparison adapter in its own module
 	cd benchmarks/etcd && go build -o ../../bin/etcdbench .

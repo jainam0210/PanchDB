@@ -1,4 +1,4 @@
-"""Shared checks. Each demo owns a three-node local test cluster for its duration."""
+"""Shared checks. Each demo owns the local test cluster for its duration."""
 import argparse
 import json
 import subprocess
@@ -15,7 +15,9 @@ from cluster import Cluster, ROOT, endpoint, fetch, require, wait_for
 def start(monitor=False):
     parser = argparse.ArgumentParser()
     parser.add_argument("--mode", choices=["native", "compose"], default="native")
-    c = Cluster(mode=parser.parse_args().mode)
+    parser.add_argument("--nodes", choices=[3, 5], type=int, default=3)
+    args = parser.parse_args()
+    c = Cluster(args.nodes, args.mode)
     c.up(monitor)
     c.prefix = f"demo-{time.time_ns()}-"
     c.results = ROOT/"benchmarks/results"/c.prefix.rstrip("-")

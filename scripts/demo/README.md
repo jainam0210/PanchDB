@@ -1,6 +1,6 @@
 # Demonstrations
 
-Use the [local prerequisites and reset procedure](../../deployments/README.md). Run `make demo-1` through `make demo-8` from the checkout. Append `MODE=compose` for Docker. Each demo starts or reuses the three-node disposable cluster, reserves a fresh key prefix and leaves the cluster available for inspection. Run one demo at a time. Each needs Lane A’s server and CLI. A failed condition, timeout or inconclusive checker exits nonzero. If interrupted during a partition, clear the faults with `bin/panchctl fault clear` before continuing.
+Use the [local prerequisites and reset procedure](../../deployments/README.md). Run `make demo-1` through `make demo-8` from the checkout. Append `MODE=compose` for Docker and `NODES=5` for five nodes. Each demo starts or reuses that disposable cluster, reserves a fresh key prefix and leaves the cluster available for inspection. Run one demo at a time. A failed condition, timeout or inconclusive checker exits nonzero. If interrupted during a partition, clear the faults with `bin/panchctl fault clear` before continuing.
 
 | Demo | Assertions |
 |---|---|

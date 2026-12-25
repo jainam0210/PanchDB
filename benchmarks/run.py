@@ -16,9 +16,14 @@ from cluster import Cluster, ROOT, endpoint, fetch, require, wait_for
 
 LIMIT = "All nodes share one laptop, one SSD and no real network."
 CLIENTS = [1, 4, 16, 64]
+GROUPS = [1, 4, 16, 64, 1024]
 MIXES = ["read-only", "write-only", "95/5", "50/50"]
 SIZES = [100, 1024, 16384]
 TRIALS = range(1, 4)
+KILLS = 20
+POPULATIONS = [2048, 8192, 16384]
+WINDOW, WARMUP = "10s", "2s"
+SMOKE = False
 EXPERIMENTS = ("matrix", "sync", "reads", "delay", "group", "failover",
                "recovery", "compaction", "etcd")
 
@@ -26,8 +31,16 @@ EXPERIMENTS = ("matrix", "sync", "reads", "delay", "group", "failover",
 def matrix():
     for n in (1, 3, 5):
         for mix, clients, size, trial in itertools.product(MIXES, CLIENTS, SIZES, TRIALS):
-            if n == 3 or (clients in (1, 16) and size == 1024):
+            subset = clients in (1, 16) and size == 1024
+            if subset and clients == 16 if SMOKE else n == 3 or subset:
                 yield n, mix, clients, size, trial
+
+
+def filesystem(path):
+    """A sync on tmpfs is not durable, so no experiment may keep its data there."""
+    name = subprocess.check_output(["stat", "--file-system", "--format=%T", path], text=True).strip()
+    require(name not in ("tmpfs", "ramfs"), f"{path} is on {name}, where a sync is not durable")
+    return name
 
 
 @contextmanager
@@ -73,19 +86,20 @@ def record(directory, name, **fields):
 
 
 def command(directory, name, c, trial, mix="write-only", clients=16, size=1024,
-            mode="linearizable", duration="10s", warmup="2s", count=0, etcd=False):
+            mode="linearizable", duration=None, warmup=None, count=0, etcd=False):
     addresses = [f"127.0.0.1:230{i}" if etcd else endpoint(i) for i in c.ids]
+    # panchbench asks the nodes for the filesystem of their data. etcd does not say.
+    extra = ["--data-dirs", ",".join(str(c.dir/f"e{i}") for i in c.ids)] if etcd else []
     return [str(ROOT/"bin"/("etcdbench" if etcd else "panchbench")),
             "--endpoints", ",".join(addresses), "--trial", str(trial), "--seed", str(trial),
             "--workload", mix, "--clients", str(clients), "--size", str(size),
-            "--consistency", mode, "--duration", duration, "--warmup", warmup,
-            "--count", str(count), "--out", str(directory/(name+".json"))]
+            "--consistency", mode, "--duration", duration or WINDOW, "--warmup", warmup or WARMUP,
+            "--count", str(count), "--out", str(directory/(name+".json")), *extra]
 
 
-def run(*args, **kwargs):
-    cmd = command(*args, **kwargs)
-    subprocess.run(cmd, check=True, timeout=300, cwd=ROOT)
-    data = json.loads(Path(cmd[-1]).read_text())
+def run(directory, name, *args, **kwargs):
+    subprocess.run(command(directory, name, *args, **kwargs), check=True, timeout=300, cwd=ROOT)
+    data = json.loads((directory/(name+".json")).read_text())
     if kwargs.get("count"):
         require(data["Successful"] == kwargs["count"], "incomplete log population")
     return data
@@ -101,9 +115,10 @@ def workload_matrix(d):
 
 def separate(d, experiment):
     cases = {"sync": ["always", "never"], "reads": ["linearizable", "log", "stale"],
-             "delay": [0, 5, 25], "group": CLIENTS}
+             "delay": [0, 5, 25], "group": GROUPS}
     for setting, trial in itertools.product(cases[experiment], TRIALS):
-        with fresh(sync=setting if experiment == "sync" else "always") as c:
+        with fresh(sync=setting if experiment == "sync" else "always",
+                   group_commit=setting if experiment == "group" else 1024) as c:
             name = f"{experiment}-{setting}-{trial}"
             if experiment == "reads":
                 run(d, name, c, trial, "read-only", mode=setting)
@@ -118,20 +133,21 @@ def separate(d, experiment):
                 leader = c.leader()
                 def frames():
                     return {k: metric(leader, "frame_entries_"+k) for k in ("sum", "count")}
-                run(d, name+"-warm", c, trial, clients=setting, warmup="0s", duration="2s")
+                run(d, name+"-warm", c, trial, clients=64, warmup="0s", duration="2s")
                 before = frames()
-                run(d, name, c, trial, clients=setting, warmup="0s")
+                run(d, name, c, trial, clients=64, warmup="0s")
                 after = frames()
                 require(c.leader() == leader and after["count"] > before["count"],
                         "invalid frame interval")
-                record(d, name+"-frames", before=before, after=after, leader=leader)
+                record(d, name+"-frames", before=before, after=after, leader=leader,
+                       group_commit_events=setting)
             else:
                 run(d, name, c, trial)
 
 
 def failover(d):
     with fresh() as c:
-        for trial in range(1, 21):
+        for trial in range(1, KILLS+1):
             name = f"kill-{trial:02}"
             trace = d/(name+".jsonl")
             cmd = command(d, name, c, trial, clients=4, duration="6s", warmup="1s")
@@ -168,7 +184,7 @@ def failover(d):
 
 def storage(d, experiment):
     recovery = experiment == "recovery"
-    for trial, count, snap in itertools.product(TRIALS, [2048, 8192, 16384],
+    for trial, count, snap in itertools.product(TRIALS, POPULATIONS,
                                                 [False, True] if recovery else [True]):
         with fresh(threshold=10000000, log_bytes=1 << 40) as c:
             name = f"{experiment}-{count}-snap{int(snap)}-{trial}"
@@ -185,7 +201,7 @@ def storage(d, experiment):
                                      (c.dir/f"node{follower}").rglob("*") if p.is_file()))
             before = usage()
             if snap:
-                c.ctl("snapshot", ids=[follower], timeout=60)
+                c.ctl("snapshot", follower, ids=[follower], timeout=60)
                 wait_for("durable snapshot", lambda: usage()["snapshot"] >= index)
                 if count >= 8192:
                     wait_for("whole segment removal", lambda: usage()["log"] < before["log"])
@@ -237,20 +253,35 @@ def comparison_cluster(etcd):
                 c.terminate(f"e{i}")
 
 
+def smoke():
+    """Everything once and briefly, to show that the suites work. Too short to measure."""
+    global SMOKE, TRIALS, KILLS, POPULATIONS, WINDOW, WARMUP, LIMIT
+    SMOKE, TRIALS, KILLS, POPULATIONS, WINDOW, WARMUP = True, range(1, 2), 2, [8192], "1s", "200ms"
+    LIMIT = "SMOKE TEST, NOT A MEASUREMENT. " + LIMIT
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--smoke", action="store_true",
+                        help="check briefly that the suites work, with output in .cache/bench-smoke")
     parser.add_argument("experiment", choices=(*EXPERIMENTS, "all"))
     args = parser.parse_args()
-    (ROOT/".data").mkdir(exist_ok=True)
+    results = ROOT/"benchmarks/results"
+    if args.smoke:
+        smoke()
+        results = ROOT/".cache/bench-smoke"
+    data = ROOT/".data"
+    data.mkdir(exist_ok=True)
+    kind = filesystem(data)
     for exp in EXPERIMENTS if args.experiment == "all" else [args.experiment]:
-        d = ROOT/"benchmarks/results"/f"{exp}-{time.time_ns()}"
+        d = results/f"{exp}-{time.time_ns()}"
         d.mkdir(parents=True)
-        record(d, "manifest", experiment=exp, command=sys.argv, environment=platform.uname()._asdict(),
+        record(d, "manifest", experiment=exp, smoke=args.smoke, command=sys.argv, environment=platform.uname()._asdict(),
                commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                revision=subprocess.check_output(["git", "describe", "--always", "--dirty",
                                                 "--abbrev=12"], text=True).strip(),
                etcd=subprocess.check_output(["etcd", "--version"], text=True) if exp == "etcd" else None,
-               limitation=LIMIT)
+               data_directory=str(data), data_filesystem=kind, limitation=LIMIT)
         if exp == "matrix":
             workload_matrix(d)
         elif exp == "failover":

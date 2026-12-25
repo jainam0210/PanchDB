@@ -46,7 +46,11 @@ def identity(pid):
     # start time survives exec, and distinguishes a reused PID
     try:
         fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
-        return fields[19] if fields[0] != "Z" else None
+        # The main thread can be a zombie while others still end, for example in
+        # an fsync. Until they have, the process keeps its ports and files.
+        if fields[0] == "Z" and len(os.listdir(f"/proc/{pid}/task")) <= 1:
+            return None
+        return fields[19]
     except (FileNotFoundError, ProcessLookupError):
         return None
 

@@ -5,6 +5,10 @@ data_dir: .data/node1
 peer_listen: 127.0.0.1:7001
 client_listen: 127.0.0.1:8001
 metrics_listen: 127.0.0.1:9001
+# These are the defaults. Keep max_incoming_bytes above the expected data size on
+# every node, or a follower that needs a snapshot cannot catch up.
+snapshot: {entries: 10000, log_bytes: 67108864, tail_entries: 1000, max_incoming_bytes: 1073741824}
+limits: {group_commit_events: 1024}
 members:
   - {id: 1, peer_address: "127.0.0.1:7001", client_address: "127.0.0.1:8001"}
   - {id: 2, peer_address: "127.0.0.1:7002", client_address: "127.0.0.1:8002"}

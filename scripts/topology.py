@@ -6,13 +6,17 @@ MON = ROOT / "deployments/monitoring"
 
 
 def config(n, i, data, docker=False, sync="always", threshold=10000,
-           log_bytes=64 << 20, cluster=None):
+           log_bytes=64 << 20, group_commit=1024, cluster=None):
+    # Thresholds and limits are written out although they are the defaults, so
+    # that the file shows what can be changed.
     host = "0.0.0.0" if docker else "127.0.0.1"
     lines = [f"cluster_id: {cluster or f'panchdb-{n}'}", f"node_id: {i}",
              f"data_dir: {data}", f"peer_listen: {host}:700{i}",
              f"client_listen: {host}:800{i}", f"metrics_listen: {host}:900{i}",
              "fault_injection: true", f"sync: {sync}",
-             f"snapshot: {{entries: {threshold}, log_bytes: {log_bytes}, tail_entries: 1000}}",
+             f"snapshot: {{entries: {threshold}, log_bytes: {log_bytes}, tail_entries: 1000, "
+             f"max_incoming_bytes: {1 << 30}}}",
+             f"limits: {{group_commit_events: {group_commit}}}",
              "members:"]
     for j in range(1, n+1):
         name = f"node{j}" if docker else "127.0.0.1"
@@ -34,9 +38,9 @@ scrape_configs:
 """ + targets
 
 
-def generate(n):
-    configs = ROOT / f"deployments/compose-{n}"
-    configs.mkdir(exist_ok=True)
+def generate(n, root=ROOT):
+    configs = root / f"deployments/compose-{n}"
+    configs.mkdir(parents=True, exist_ok=True)
     compose = f"""# Recreate with python3 scripts/topology.py
 name: panchdb{n}
 services:
@@ -62,7 +66,9 @@ services:
       timeout: 2s
       retries: 15
 """
-    (MON / f"prometheus-{n}.yaml").write_text(prometheus(n, True))
+    monitoring = root / MON.relative_to(ROOT)
+    monitoring.mkdir(exist_ok=True)
+    (monitoring / f"prometheus-{n}.yaml").write_text(prometheus(n, True))
     compose += f"""  prometheus:
     image: prom/prometheus:v3.5.0
     profiles: [monitoring]
@@ -95,7 +101,7 @@ services:
       retries: 12
 volumes:
 """ + "\n".join(volumes) + "\n"
-    (ROOT / ("compose.yaml" if n == 3 else "compose-5.yaml")).write_text(compose)
+    (root / ("compose.yaml" if n == 3 else "compose-5.yaml")).write_text(compose)
 
 
 if __name__ == "__main__":

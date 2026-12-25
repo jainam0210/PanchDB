@@ -26,6 +26,9 @@ coverage.*
 *.pprof
 *.trace
 
+# Output of the demos
+/benchmarks/results/demo-*/
+
 # Tool scratch
 /.cache/
 *.tmp

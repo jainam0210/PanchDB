@@ -288,7 +288,7 @@
     {
       "id": 8,
       "type": "timeseries",
-      "title": "Elections in the last minute",
+      "title": "Elections and leader changes in the last minute",
       "gridPos": {
         "x": 12,
         "y": 24,
@@ -313,6 +313,15 @@
           "refId": "B",
           "expr": "increase(panchdb_elections_won_total[1m])",
           "legendFormat": "{{node}} won",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "panch-prom"
+          }
+        },
+        {
+          "refId": "C",
+          "expr": "increase(panchdb_leader_changes_total[1m])",
+          "legendFormat": "{{node}} saw a new leader",
           "datasource": {
             "type": "prometheus",
             "uid": "panch-prom"

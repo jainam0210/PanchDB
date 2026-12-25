@@ -21,8 +21,15 @@ For node i the client is at 127.0.0.1:800i and /metrics at 127.0.0.1:900i. Nativ
 
 Native data, configs, logs and PID files live under .data/native-3 or .data/native-5. Native startup initializes a new set once. Docker uses a scratch image, a numeric non-root user and project-scoped named data volumes. Monitoring history is disposable. Compose uses --init-if-empty for first boot. **Losing a volume and starting the old ID again is unsafe.** A wiped member may forget its vote. Never restart a partially wiped cluster. For a clean demo reset the whole cluster together. A reset lists every named node volume or the native directory and requires the exact answer RESET. Stopping a cluster does not reset it.
 
-## Runtime integration
+## Metrics
 
-Create one registry with `metrics.NewRegistry()`, then call `metrics.New(registry)` once. Serve that registry at /metrics on metrics_listen. Call Update from the Raft owner after each processed batch. Record the applier index, key and session counts, WAL bytes, election and leader transitions and peer failures at their owners. Record durations in seconds and the number of entries for each written frame. Count recovered torn tails once on startup and observe storage and state recovery before serving.
+`panchd` serves its metrics at `/metrics` on `metrics_listen`, by default on loopback. The path has no authentication. In a container it listens on all interfaces of the private network, and Compose publishes the port on 127.0.0.1 only.
 
-Use Request with the bare protobuf method name and ok, failed or uncertain. Pass verified local snapshot bytes, the incoming byte limit (zero selects the default) and duration to LocalSnapshot. Increment SnapshotsInstalled on durable receiver installation only. Publish the current snapshot size on recovery and installation too. The monitoring profile and demo 8 consume the metric names in internal/metrics.
+The names and their meaning are in `internal/metrics`. Four of them are easy to misread:
+
+- `panchdb_requests_total` counts attempts, not logical calls: each retry is one. The result is `ok`, `failed` (this attempt had no effect) or `uncertain` (the write may or may not take effect). A read is never uncertain.
+- `panchdb_fsync_duration_seconds` covers files only. Directory syncs, which follow the creation, renaming and removal of files, are left out.
+- `panchdb_leader_changes_total` does not count the first leader after a start. The same node elected again counts.
+- `panchdb_peer_lag` exists on the leader only.
+
+`panchdb_role{role="leader"}` is each node's own view. An isolated leader reports 1 until it steps down, so for a short time two nodes can.
