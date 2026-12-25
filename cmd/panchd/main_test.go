@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jainam0210/PanchDB/tests/testnet"
 )
@@ -59,12 +62,27 @@ func (w *cancelOn) Write(p []byte) (int, error) {
 	return w.Buffer.Write(p)
 }
 
+func get(t *testing.T, url string) string {
+	client := http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 10 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		t.Error(err)
+		return ""
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Error(err)
+	}
+	return string(b)
+}
+
 func TestLifecycle(t *testing.T) {
 	dir := t.TempDir()
-	peer, client := testnet.Reserve(t), testnet.Reserve(t)
+	peer, client, scrape := testnet.Reserve(t), testnet.Reserve(t), testnet.Reserve(t)
 	file := filepath.Join(dir, "node.yaml")
-	text := fmt.Sprintf("cluster_id: test\nnode_id: 1\ndata_dir: %s\npeer_listen: %s\nclient_listen: %s\nmembers:\n  - {id: 1, peer_address: %q, client_address: %q}\n",
-		filepath.Join(dir, "data"), peer, client, peer, client)
+	text := fmt.Sprintf("cluster_id: test\nnode_id: 1\ndata_dir: %s\npeer_listen: %s\nclient_listen: %s\nmetrics_listen: %s\nmembers:\n  - {id: 1, peer_address: %q, client_address: %q}\n",
+		filepath.Join(dir, "data"), peer, client, scrape, peer, client)
 	if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +98,8 @@ func TestLifecycle(t *testing.T) {
 		{"", exitOK, `"new":false`},
 	} {
 		ctx, cancel := context.WithCancel(context.Background())
-		out := &cancelOn{text: `"serving"`, cancel: cancel}
+		scraped := ""
+		out := &cancelOn{text: `"serving"`, cancel: func() { scraped = get(t, "http://"+scrape+"/metrics"); cancel() }}
 		args := []string{"--config", file}
 		if step.flag != "" {
 			args = append(args, step.flag)
@@ -89,6 +108,10 @@ func TestLifecycle(t *testing.T) {
 		cancel()
 		if code != step.code || !strings.Contains(out.String(), step.want) {
 			t.Fatalf("start %d with %q: exit %d, want %d and %q in\n%s", i, step.flag, code, step.code, step.want, out.String())
+		}
+		// The node's own values, not only the names: it has recovered once.
+		if step.code == exitOK && !strings.Contains(scraped, "panchdb_recovery_duration_seconds_count 1") {
+			t.Fatalf("start %d: /metrics gave\n%s", i, scraped)
 		}
 	}
 }

@@ -360,13 +360,48 @@ func TestIsolatedLeader(t *testing.T) {
 
 type countingMetrics struct {
 	NoMetrics
-	saved, installed, tooLarge, won atomic.Int64
+	saved, installed, tooLarge, won, torn atomic.Int64
 }
 
 func (m *countingMetrics) SnapshotSaved(int64, time.Duration) { m.saved.Add(1) }
-func (m *countingMetrics) SnapshotInstalled()                 { m.installed.Add(1) }
+func (m *countingMetrics) SnapshotInstalled(int64)            { m.installed.Add(1) }
 func (m *countingMetrics) SnapshotTooLarge(int64, int64)      { m.tooLarge.Add(1) }
 func (m *countingMetrics) ElectionWon()                       { m.won.Add(1) }
+func (m *countingMetrics) Recovered(_ time.Duration, torn bool, _ int64) {
+	if torn {
+		m.torn.Add(1)
+	}
+}
+
+// A crash right after the creation of a segment can leave a file of 0 bytes. It
+// goes to quarantine like any torn tail, and has to be counted like one.
+func TestEmptyTornTailIsReported(t *testing.T) {
+	m := &countingMetrics{}
+	d := vfs.NewMemory()
+	open := func() {
+		t.Helper()
+		// It is never started, so that it writes nothing to the log.
+		n, err := Open(Options{
+			FS: d, Storage: StorageOptions{Dir: "data", ClusterID: "test", NodeID: 1, Init: InitIfEmpty},
+			Raft: raft.Config{ID: 1, ElectionTicksMin: 25, ElectionTicksMax: 50, HeartbeatTicks: 5,
+				MaxBatchBytes: 1 << 20, MaxBatchEntries: 1024, MaxPendingReads: 1024, SnapshotTail: 5},
+			Tick: time.Second, GroupCommitEvents: 1, PendingProposals: 1, SnapshotEntries: 1, SnapshotBytes: 1, Metrics: m,
+		})
+		must(t, err)
+		must(t, n.Stop())
+	}
+	open()
+	if m.torn.Load() != 0 {
+		t.Fatal("a clean start reported a torn tail")
+	}
+	f, err := d.Create(fmt.Sprintf("data/wal/%020d-%020d.seg", 1, 1))
+	must(t, err)
+	must(t, errors.Join(f.Close(), d.SyncDir("data/wal")))
+	open()
+	if m.torn.Load() != 1 {
+		t.Fatalf("%d torn tails were reported, want 1", m.torn.Load())
+	}
+}
 
 func TestSnapshotsAndCatchUp(t *testing.T) {
 	m := &countingMetrics{}

@@ -32,17 +32,21 @@ type Metrics interface {
 
 	// Append is one write to the log with its fsync.
 	Append(entries int, d time.Duration)
-	// Fsync is one fsync of a file: log, metadata or snapshot.
+	// Fsync is one fsync of a file: log, metadata or snapshot. Syncs of a
+	// directory are not reported.
 	Fsync(d time.Duration)
 
 	SnapshotSaved(bytes int64, d time.Duration)
-	SnapshotInstalled()
+	// SnapshotInstalled reports a snapshot received from a leader.
+	SnapshotInstalled(bytes int64)
 	// SnapshotTooLarge reports a local snapshot above the limit for incoming
 	// ones. With the same limit on the peers, none of them could receive it.
 	SnapshotTooLarge(bytes, limit int64)
 
-	// Recovered is called once. tornBytes is what was quarantined, normally 0.
-	Recovered(d time.Duration, tornBytes int64)
+	// Recovered is called once. torn says that the end of the log was moved to
+	// quarantine, even if it was an empty file. snapshotBytes is the size of the
+	// snapshot it started from, or 0.
+	Recovered(d time.Duration, torn bool, snapshotBytes int64)
 }
 
 // NoMetrics ignores everything. Embed it to implement only some methods.
@@ -84,10 +88,10 @@ func (NoMetrics) Fsync(time.Duration) {}
 func (NoMetrics) SnapshotSaved(int64, time.Duration) {}
 
 // SnapshotInstalled implements Metrics.
-func (NoMetrics) SnapshotInstalled() {}
+func (NoMetrics) SnapshotInstalled(int64) {}
 
 // SnapshotTooLarge implements Metrics.
 func (NoMetrics) SnapshotTooLarge(int64, int64) {}
 
 // Recovered implements Metrics.
-func (NoMetrics) Recovered(time.Duration, int64) {}
+func (NoMetrics) Recovered(time.Duration, bool, int64) {}

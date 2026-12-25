@@ -1,14 +1,18 @@
-// Package metrics defines the Prometheus metrics of a node (SPEC section 12).
-// Labels never hold keys or client IDs.
+// Package metrics defines the Prometheus metrics of a node (SPEC section 12)
+// and serves them. Labels never hold keys or client IDs.
 package metrics
 
 import (
+	"log/slog"
+	"net/http"
 	"strconv"
 	"time"
 
-	"github.com/jainam0210/PanchDB/internal/raft"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/jainam0210/PanchDB/internal/node"
 )
 
 // NewRegistry returns a registry with the standard Go and process metrics. A
@@ -23,24 +27,35 @@ func NewRegistry() *prometheus.Registry {
 	return r
 }
 
-// Node belongs to one node. Observe durations in seconds, frame sizes in entries
-// and log size in bytes. Counters are increments, not Status totals.
-type Node struct {
-	Applied, LogBytes, SnapshotBytes, Keys, Sessions                             prometheus.Gauge
-	ElectionsStarted, ElectionsWon, LeaderChanges, TornTails, SnapshotsInstalled prometheus.Counter
-	Fsync, Append, FrameEntries, Recovery                                        prometheus.Histogram
-
-	role, lag          *prometheus.GaugeVec
-	failures           *prometheus.CounterVec
-	requests           *prometheus.CounterVec
-	latency            *prometheus.HistogramVec
-	term, commit, last prometheus.Gauge
-	duration           prometheus.Histogram
-	oversized          prometheus.Counter
+// NewServer returns a server that has the registry at /metrics and nothing else.
+func NewServer(r *prometheus.Registry, logger *slog.Logger) *http.Server {
+	errorLog := slog.NewLogLogger(logger.Handler(), slog.LevelWarn)
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", promhttp.HandlerFor(r, promhttp.HandlerOpts{ErrorLog: errorLog}))
+	return &http.Server{Handler: mux, ErrorLog: errorLog, ReadHeaderTimeout: 5 * time.Second, WriteTimeout: 30 * time.Second}
 }
 
-// New registers the application collectors once on a NewRegistry registry.
-// Pass the same Node to the driver instrumentation, transport and RPC handlers.
+// Node holds the metrics of one node. It implements node.Metrics.
+type Node struct {
+	role                                                *prometheus.GaugeVec
+	term, commit, applied, last                         prometheus.Gauge
+	logBytes, snapshotBytes, keys, stateBytes, sessions prometheus.Gauge
+	started, won, leaderChanges                         prometheus.Counter
+	lag                                                 *prometheus.GaugeVec
+	peerFailures                                        *prometheus.CounterVec
+	requests                                            *prometheus.CounterVec
+	latency                                             *prometheus.HistogramVec
+	fsync, append, frame, snapshot, recovery            prometheus.Histogram
+	installed, oversized, torn                          prometheus.Counter
+
+	// The last leader this node knew and its term. Only Role uses them, and only
+	// the event loop calls Role.
+	leader, leaderTerm uint64
+}
+
+var _ node.Metrics = (*Node)(nil)
+
+// New registers the metrics of one node.
 func New(r prometheus.Registerer) *Node {
 	gauge := func(name, help string) prometheus.Gauge {
 		g := prometheus.NewGauge(prometheus.GaugeOpts{Name: "panchdb_" + name, Help: help})
@@ -60,88 +75,151 @@ func New(r prometheus.Registerer) *Node {
 	}
 	labels := []string{"operation", "result"}
 	m := &Node{
-		role:               prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "panchdb_role", Help: "One for the current Raft role, zero otherwise."}, []string{"role"}),
-		term:               gauge("term", "Current Raft term."),
-		commit:             gauge("commit_index", "Highest committed index."),
-		Applied:            gauge("applied_index", "Highest applied index."),
-		last:               gauge("last_log_index", "Last local log index."),
-		ElectionsStarted:   count("elections_started", "Real elections started, excluding pre-votes."),
-		ElectionsWon:       count("elections_won", "Elections won here."),
-		LeaderChanges:      count("leader_changes", "Changes of known leader."),
-		lag:                prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "panchdb_peer_lag", Help: "Entries after match index on the leader."}, []string{"peer"}),
-		failures:           prometheus.NewCounterVec(prometheus.CounterOpts{Name: "panchdb_peer_failures_total", Help: "Failed outbound peer calls."}, []string{"peer"}),
-		requests:           prometheus.NewCounterVec(prometheus.CounterOpts{Name: "panchdb_requests_total", Help: "Completed client calls."}, labels),
-		latency:            prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "panchdb_request_duration_seconds", Help: "End-to-end RPC duration at the server.", Buckets: seconds}, labels),
-		Fsync:              hist("fsync_duration_seconds", "Consensus file sync duration.", seconds),
-		Append:             hist("append_duration_seconds", "WAL append duration.", seconds),
-		FrameEntries:       hist("frame_entries", "Entries per appended WAL frame.", prometheus.ExponentialBuckets(1, 2, 14)),
-		LogBytes:           gauge("log_bytes", "Current WAL size in bytes."),
-		SnapshotBytes:      gauge("snapshot_bytes", "Size of the latest durable snapshot."),
-		duration:           hist("snapshot_duration_seconds", "Local snapshot creation and verification duration.", seconds),
-		oversized:          count("snapshot_oversize", "Local snapshots larger than the incoming byte limit."),
-		SnapshotsInstalled: count("snapshots_installed", "Received snapshots installed durably."),
-		Recovery:           hist("recovery_duration_seconds", "Storage and state machine recovery duration.", seconds),
-		TornTails:          count("torn_tails", "Torn tails quarantined during recovery."),
-		Keys:               gauge("keys", "Current key count."),
-		Sessions:           gauge("sessions", "Registered sessions."),
+		role:          prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "panchdb_role", Help: "One for the current Raft role, zero otherwise."}, []string{"role"}),
+		term:          gauge("term", "Current Raft term."),
+		commit:        gauge("commit_index", "Highest committed index."),
+		applied:       gauge("applied_index", "Highest applied index."),
+		last:          gauge("last_log_index", "Last local log index."),
+		started:       count("elections_started", "Real elections started, excluding pre-votes."),
+		won:           count("elections_won", "Elections won here."),
+		leaderChanges: count("leader_changes", "Times this node learned of another leader than the last one it knew. The same node in a later term counts. The first leader after a start does not."),
+		lag:           prometheus.NewGaugeVec(prometheus.GaugeOpts{Name: "panchdb_peer_lag", Help: "On the leader, entries of its log that the peer is not known to hold."}, []string{"peer"}),
+		peerFailures:  prometheus.NewCounterVec(prometheus.CounterOpts{Name: "panchdb_peer_failures_total", Help: "Requests to a peer that ended without a response, including those dropped before they were sent."}, []string{"peer"}),
+		requests:      prometheus.NewCounterVec(prometheus.CounterOpts{Name: "panchdb_requests_total", Help: "Finished attempts of client calls. Each retry is an attempt. An uncertain write may or may not take effect; a failed attempt has none."}, labels),
+		latency:       prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "panchdb_request_duration_seconds", Help: "Duration of an attempt of a client call at this server.", Buckets: seconds}, labels),
+		fsync:         hist("fsync_duration_seconds", "Duration of one fsync of a file: log, metadata or snapshot. Directory syncs are left out.", seconds),
+		append:        hist("append_duration_seconds", "Duration of one append to the log, with its fsync.", seconds),
+		frame:         hist("frame_entries", "Entries per append to the log. An append is one frame, unless it is larger than 16 MiB.", prometheus.ExponentialBuckets(1, 2, 14)),
+		logBytes:      gauge("log_bytes", "Current log size in bytes."),
+		snapshotBytes: gauge("snapshot_bytes", "Size of the latest durable snapshot."),
+		snapshot:      hist("snapshot_duration_seconds", "Duration of saving and verifying a local snapshot.", seconds),
+		oversized:     count("snapshot_oversize", "Local snapshots larger than snapshot.max_incoming_bytes."),
+		installed:     count("snapshots_installed", "Snapshots received from a leader and installed."),
+		recovery:      hist("recovery_duration_seconds", "Duration of recovering storage and the state machine at start.", seconds),
+		torn:          count("torn_tails", "Torn ends of the log moved to quarantine during recovery, empty ones included."),
+		keys:          gauge("keys", "Current number of keys."),
+		stateBytes:    gauge("state_bytes", "Size of all keys and values in the state machine."),
+		sessions:      gauge("sessions", "Registered sessions."),
 	}
-	r.MustRegister(m.role, m.lag, m.failures, m.requests, m.latency)
+	r.MustRegister(m.role, m.lag, m.peerFailures, m.requests, m.latency)
 	return m
 }
 
-// Update runs on the core owner after a driver batch. A follower has no
-// authoritative lag observations, so remove them on step-down.
-func (m *Node) Update(s raft.Status) {
-	for role := raft.Follower; role <= raft.Leader; role++ {
+func label(id uint64) string { return strconv.FormatUint(id, 10) }
+
+// Role implements node.Metrics.
+func (m *Node) Role(role string, term, leader uint64) {
+	for _, r := range []string{"follower", "pre_candidate", "candidate", "leader"} {
 		v := 0.
-		if role == s.Role {
+		if r == role {
 			v = 1
 		}
-		m.role.WithLabelValues(role.String()).Set(v)
+		m.role.WithLabelValues(r).Set(v)
 	}
-	m.term.Set(float64(s.Meta.Term))
-	m.commit.Set(float64(s.CommitIndex))
-	m.last.Set(float64(s.LastIndex))
-	if s.Role != raft.Leader {
-		m.lag.Reset()
+	m.term.Set(float64(term))
+	if role != "leader" {
+		m.lag.Reset() // only a leader knows it
+	}
+	if leader == 0 || leader == m.leader && term == m.leaderTerm {
 		return
 	}
-	for _, p := range s.Peers {
-		m.lag.WithLabelValues(strconv.FormatUint(uint64(p.ID), 10)).Set(float64(s.LastIndex - min(s.LastIndex, p.MatchIndex)))
+	if m.leader != 0 {
+		m.leaderChanges.Inc()
 	}
+	m.leader, m.leaderTerm = leader, term
 }
 
-// PeerFailure takes only the configured destination of an outbound call.
-func (m *Node) PeerFailure(id raft.NodeID) {
-	m.failures.WithLabelValues(strconv.FormatUint(uint64(id), 10)).Inc()
+// ElectionStarted implements node.Metrics.
+func (m *Node) ElectionStarted() { m.started.Inc() }
+
+// ElectionWon implements node.Metrics.
+func (m *Node) ElectionWon() { m.won.Inc() }
+
+// Progress implements node.Metrics.
+func (m *Node) Progress(commit, applied, last uint64, logBytes int64) {
+	m.commit.Set(float64(commit))
+	m.applied.Set(float64(applied))
+	m.last.Set(float64(last))
+	m.logBytes.Set(float64(logBytes))
 }
 
-// Request accepts bare method names and a bounded outcome vocabulary. Never
-// copy unrecognised input (including raw errors) into a series.
-func (m *Node) Request(operation, result string, elapsed time.Duration) {
-	switch operation {
-	case "RegisterSession", "Put", "Get", "Delete", "CompareAndSwap", "Batch", "Scan", "Members", "Status", "SetFault", "ClearFaults", "TriggerSnapshot":
-	default:
+// State implements node.Metrics.
+func (m *Node) State(keys int, bytes int64, sessions int) {
+	m.keys.Set(float64(keys))
+	m.stateBytes.Set(float64(bytes))
+	m.sessions.Set(float64(sessions))
+}
+
+// Peer implements node.Metrics. panchctl status shows reachable.
+func (m *Node) Peer(peer, lag uint64, _ bool) { m.lag.WithLabelValues(label(peer)).Set(float64(lag)) }
+
+// PeerFailed implements node.Metrics.
+func (m *Node) PeerFailed(peer uint64) { m.peerFailures.WithLabelValues(label(peer)).Inc() }
+
+// operations maps the names of node.Metrics to the method names in the API.
+var operations = map[string]string{
+	"register_session": "RegisterSession", "put": "Put", "delete": "Delete", "cas": "CompareAndSwap",
+	"batch": "Batch", "get": "Get", "scan": "Scan",
+}
+
+// result reduces a result of node.Metrics to what it means for the caller. What
+// each error reason means for a write is on pb.ErrorReason.
+func result(operation, name string) string {
+	switch name {
+	case "ok":
+		return "ok"
+	case "not_leader", "overloaded", "invalid", "session_expired", "stale_request", "proposal_dropped", "read_failed", "shutting_down":
+		return "failed"
+	case "outcome_unknown", "canceled", "deadline_exceeded", "internal":
+		if operation == "Get" || operation == "Scan" {
+			return "failed" // a read has no effect to be uncertain about
+		}
+		return "uncertain"
+	}
+	return "other"
+}
+
+// Request implements node.Metrics. A name that is not known here never becomes a
+// label.
+func (m *Node) Request(op, name string, d time.Duration) {
+	operation, ok := operations[op]
+	if !ok {
 		operation = "other"
 	}
-	switch result {
-	case "ok", "failed", "uncertain":
-	default:
-		result = "other"
-	}
-	m.requests.WithLabelValues(operation, result).Inc()
-	m.latency.WithLabelValues(operation, result).Observe(elapsed.Seconds())
+	r := result(operation, name)
+	m.requests.WithLabelValues(operation, r).Inc()
+	m.latency.WithLabelValues(operation, r).Observe(d.Seconds())
 }
 
-// LocalSnapshot records a verified local snapshot. Zero uses the incoming
-// default in SPEC section 7. On restore or install set SnapshotBytes directly.
-func (m *Node) LocalSnapshot(size, limit int64, elapsed time.Duration) {
-	if limit == 0 {
-		limit = 1 << 30
-	}
-	m.SnapshotBytes.Set(float64(size))
-	m.duration.Observe(elapsed.Seconds())
-	if size > limit {
-		m.oversized.Inc()
+// Append implements node.Metrics.
+func (m *Node) Append(entries int, d time.Duration) {
+	m.frame.Observe(float64(entries))
+	m.append.Observe(d.Seconds())
+}
+
+// Fsync implements node.Metrics.
+func (m *Node) Fsync(d time.Duration) { m.fsync.Observe(d.Seconds()) }
+
+// SnapshotSaved implements node.Metrics.
+func (m *Node) SnapshotSaved(bytes int64, d time.Duration) {
+	m.snapshotBytes.Set(float64(bytes))
+	m.snapshot.Observe(d.Seconds())
+}
+
+// SnapshotInstalled implements node.Metrics.
+func (m *Node) SnapshotInstalled(bytes int64) {
+	m.snapshotBytes.Set(float64(bytes))
+	m.installed.Inc()
+}
+
+// SnapshotTooLarge implements node.Metrics.
+func (m *Node) SnapshotTooLarge(int64, int64) { m.oversized.Inc() }
+
+// Recovered implements node.Metrics.
+func (m *Node) Recovered(d time.Duration, torn bool, snapshotBytes int64) {
+	m.recovery.Observe(d.Seconds())
+	m.snapshotBytes.Set(float64(snapshotBytes))
+	if torn {
+		m.torn.Inc()
 	}
 }

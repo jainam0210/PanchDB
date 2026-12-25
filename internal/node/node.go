@@ -179,13 +179,15 @@ func Open(opts Options) (*Node, error) {
 	n.log.Info("recovered", "new", st.Initialized, "term", st.Restored.Meta.Term,
 		"snapshot_index", st.Restored.SnapshotIndex, "last_index", n.Status().LastIndex,
 		"entries", r.Entries, "segments", r.Segments, "duration", took)
-	if r.TornBytes > 0 {
+	torn := r.TornFile != "" // it can be an empty file, with 0 bytes
+	if torn {
 		n.log.Warn("the log ended in a torn write, which was moved to quarantine", "bytes", r.TornBytes, "file", r.TornFile)
 	}
 	if r.Discarded {
 		n.log.Warn("the log did not match the snapshot and was discarded, as after a crash during installation")
 	}
-	n.metrics.Recovered(took, r.TornBytes)
+	latest, _ := st.Snapshots.Latest()
+	n.metrics.Recovered(took, torn, latest.Size)
 	return n, nil
 }
 

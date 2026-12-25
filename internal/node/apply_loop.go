@@ -170,7 +170,8 @@ func (n *Node) applyStep(step applyStep, s *snapshotter) error {
 			n.waiters.abandon(func(index, _ uint64) bool { return index <= at.Index })
 			s.since.entries, s.since.bytes = 0, 0
 			n.log.Info("snapshot installed", "index", item.Restore.Index, "term", item.Restore.Term)
-			n.metrics.SnapshotInstalled()
+			installed, _ := n.storage.Snapshots.Latest() // or a newer one, which is just as good
+			n.metrics.SnapshotInstalled(installed.Size)
 		}
 		s.since.entries += uint64(len(item.Entries))
 		s.since.bytes += entryBytes(item.Entries)

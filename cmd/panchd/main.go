@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -15,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jainam0210/PanchDB/internal/config"
+	"github.com/jainam0210/PanchDB/internal/metrics"
 	"github.com/jainam0210/PanchDB/internal/node"
 	"github.com/jainam0210/PanchDB/internal/server"
 )
@@ -101,13 +103,32 @@ func serve(ctx context.Context, path string, mode node.InitMode, logger *slog.Lo
 	if err != nil {
 		return errors.Join(fmt.Errorf("client_listen: %w", err), peer.Close())
 	}
-	// Metrics stay unset, and metrics_listen unused, until step 3M connects
-	// internal/metrics.
-	s, err := server.Start(server.Options{Config: cfg, Init: mode, Peer: peer, Client: client, Logger: logger})
+	scrape, err := net.Listen("tcp", cfg.MetricsListen)
 	if err != nil {
-		return err
+		return errors.Join(fmt.Errorf("metrics_listen: %w", err), peer.Close(), client.Close())
 	}
-	logger.Info("serving", "node", cfg.NodeID)
+	registry := metrics.NewRegistry()
+	s, err := server.Start(server.Options{
+		Config: cfg, Init: mode, Peer: peer, Client: client, Logger: logger, Metrics: metrics.New(registry),
+	})
+	if err != nil {
+		return errors.Join(err, scrape.Close())
+	}
+	// Metrics are served until the process ends, so that a slow stop is visible.
+	// Losing them does not stop the node.
+	web := metrics.NewServer(registry, logger)
+	served := make(chan struct{})
+	go func() {
+		defer close(served)
+		if err := web.Serve(scrape); !errors.Is(err, http.ErrServerClosed) {
+			logger.Error("the metrics listener failed", "error", err)
+		}
+	}()
+	defer func() {
+		_ = web.Close() // a scrape that is cut off is repeated
+		<-served
+	}()
+	logger.Info("serving", "node", cfg.NodeID, "metrics_address", scrape.Addr().String())
 	select {
 	case <-ctx.Done():
 	case <-s.Stopping():
