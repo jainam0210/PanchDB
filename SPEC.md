@@ -1,8 +1,8 @@
 # PanchDB: implementation specification
 
-Status: binding for all agents. The original brief is `docs/BRIEF.md`. Where the two disagree, this file wins, and the disagreement is listed in section 18. Design rationale is in `docs/DESIGN_DECISIONS.md`.
+Status: binding for all agents. Section 18 lists where it differs from the first plan of the project. Design rationale is in `docs/DESIGN_DECISIONS.md`.
 
-The project is PanchDB, with the binaries `panchd`, `panchctl` and `panchbench`. The brief uses the old working name, NexusDB, and its `nexus*` commands. Read those as the new names, and never use the old ones in code or documentation.
+The project is PanchDB, with the binaries `panchd`, `panchctl` and `panchbench`.
 
 ## 1. Product in one paragraph
 
@@ -321,7 +321,7 @@ CLI: `put`, `get`, `delete`, `cas`, `batch`, `scan`, `status`, `members`, `leade
 ## 12. Observability
 
 - Prometheus: role, term, commit, applied and last log index, elections started and won, leader changes, per-peer lag and failures, request counts and latency by operation and result, fsync and append latency, frame batch size, log bytes, snapshot size and duration, recovery duration, torn tails, keys, sessions, plus standard Go and process metrics. No keys or client IDs as labels.
-- Structured `slog` logs for the events in section 27.6 of the brief. Never log values. Heartbeats are debug only.
+- Structured `slog` logs for node start and shutdown, role and term changes, elections started, won and lost, failed replication, commit advancement, resolved log conflicts, recovery, and snapshots created and installed. Never log values. Heartbeats are debug only.
 - Grafana dashboard provisioned from files, behind a Compose profile.
 
 ## 13. Simulator
@@ -380,18 +380,18 @@ Named scenarios are also required: paper Figures 7 and 8, split vote, stale cand
 
 Multi-stage image, non-root user, distroless or similar. Compose: three nodes, named volumes, health checks, `monitoring` profile. A second file for five nodes. Native scripts do the same without Docker. The reset command names the volumes it will delete and asks for confirmation.
 
-Demo scripts 1 to 8 match section 33 of the brief. Each asserts its result and exits non-zero if the behaviour is wrong.
+Demo scripts 1 to 8 show: basic operation, leader failover, follower recovery, a network partition, recovery of the whole cluster from disk, a concurrent workload with a linearizability check, snapshot recovery, and the dashboard during a failure. Each asserts its result and exits non-zero if the behaviour is wrong.
 
 ## 17. Done means
 
-`make check`, `make e2e`, `make mutants` and all demos pass from a fresh clone. Every deliverable in section 43 of the brief exists. All review findings are closed as FIXED, REJECTED with evidence, or DEFERRED with a reason. Every number in the documentation traces to a raw file.
+`make check`, `make e2e`, `make mutants` and all demos pass from a fresh clone. Everything in the scope of section 3 exists, with the deployment, metrics, demonstrations, benchmarks and documentation that this file describes. All review findings are closed as FIXED, REJECTED with evidence, or DEFERRED with a reason. Every number in the documentation traces to a raw file.
 
-## 18. Differences from the brief
+## 18. Differences from the first plan
 
-| Brief | Here | Reason |
+| First plan | Here | Reason |
 |---|---|---|
-| Interview guide is called both `INTERVIEW_GUIDE.md` and `TECHNICAL_QA.md` | one file, `docs/TECHNICAL_QA.md` | same content |
+| Two names for the file of questions and answers | one file, `docs/TECHNICAL_QA.md` | same content |
 | PreVote and CheckQuorum absent | included | basic Raft can lose a stable leader under partial network failures |
-| `nexusctl benchmark` | separate `panchbench` | keeps the CLI small |
+| A benchmark command in the CLI | separate `panchbench` | keeps the CLI small |
 | Wiped-node replacement not mentioned | documented as unsafe | it breaks Raft's assumptions |
 | Session registration not specified | required for writes | makes expiry safe |

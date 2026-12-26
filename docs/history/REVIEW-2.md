@@ -1,6 +1,6 @@
 # Review 2: independent review of step 6b
 
-Reviewed: commit 1563efa on `review/round-1`. `REVIEW.md` was not read. No repository file was changed except this one. All experiments are in `.handoff/review-claude/x/` (untracked), and paths starting with `x/` below are relative to `.handoff/review-claude/`.
+Reviewed: commit 7a6bfd2 on `review/round-1`. `REVIEW.md` was not read. No repository file was changed except this one. All experiments are in `.handoff/review-claude/x/` (untracked), and paths starting with `x/` below are relative to `.handoff/review-claude/`.
 
 ## Summary
 

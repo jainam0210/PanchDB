@@ -1,6 +1,6 @@
 # Step 6 independent review
 
-Reviewed `1563efa4e15c588fe12b6864fd65b067fef7d43c` on `review/round-1` against SPEC. All runs used the HEAD archive in `.handoff/review-codex` with Go 1.27.5. The probes and mutation overlays live only in that copy. No fixes are included.
+Reviewed `7a6bfd2d488c370a6198b8bdbde732c69baafee9` on `review/round-1` against SPEC. All runs used the HEAD archive in `.handoff/review-codex` with Go 1.27.5. The probes and mutation overlays live only in that copy. No fixes are included.
 
 **Summary** — Six Medium and two Low findings. I found no High issue or case where D114 falsely reports a possibly committed write as definitely refused. I would address the hidden disk error (X1), the lifetime of pending reads (X3–X4) and the recovery ambiguity (X6) first. Five of nine new mutations survived the repository tests.
 

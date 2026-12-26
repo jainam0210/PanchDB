@@ -8,9 +8,9 @@ Patches 01 to 16 are the list of SPEC section 14. 14a and 14b omit the directory
 sync at two other places, and 17 ignores the echoed request term. 16a, 18 and 19
 break the code around the core. Their detectors are in the package of that code.
 20 to 30 are mutants that survived in one of the two reviews, or bring back a bug
-that a review found: 20 to 22 are M1, M4 and M5 of REVIEW.md, 23 to 25 are B, D and
-K of REVIEW-2.md, and 26 is the recovery of finding C1. 27 and 28 are M3 and M7 of
-REVIEW.md. 29 removes the check of replies that finding C6 asked for, and 30 the
+that a review found: 20 to 22 are M1, M4 and M5 of [REVIEW.md](../../docs/history/REVIEW.md),
+23 to 25 are B, D and K of [REVIEW-2.md](../../docs/history/REVIEW-2.md), and 26 is the
+recovery of finding C1. 27 and 28 are M3 and M7 of REVIEW.md. 29 removes the check of replies that finding C6 asked for, and 30 the
 limit on operations of C2.
 
 The runner first requires the whole suite to pass on an unmodified copy. Each

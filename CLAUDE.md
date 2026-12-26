@@ -1,6 +1,6 @@
 # Working on PanchDB
 
-PanchDB is an educational, persistent, replicated key-value database in Go with its own Raft. `SPEC.md` is binding. `docs/DESIGN_DECISIONS.md` holds the reasons; its Phase 0 choices are binding too. `docs/BRIEF.md` is background, and SPEC wins over it. CLAUDE.md and AGENTS.md are identical: change both together.
+PanchDB is an educational, persistent, replicated key-value database in Go with its own Raft. `SPEC.md` is binding. `docs/DESIGN_DECISIONS.md` holds the reasons; its Phase 0 choices are binding too. CLAUDE.md and AGENTS.md are identical: change both together.
 
 ## Non-negotiable rules (SPEC section 2)
 

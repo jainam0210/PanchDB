@@ -87,8 +87,8 @@ processes.
 
 ## What it does not cover
 
-- Real goroutines, gRPC, real disks and clocks. The runtime around the driver
-  does not exist yet.
+- Real goroutines, gRPC, real disks and clocks. The runtime around the driver is
+  tested in `internal/node` and, with real processes, in `tests/integration`.
 - The applier runs in the same step as the driver, so a read never has to wait
   for the applied index.
 - Entries near the 16 MiB frame limit, the snapshot size limit, and a full
