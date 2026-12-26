@@ -1,6 +1,6 @@
 # Reproducing the experiments
 
-**All nodes share one laptop, one SSD and no real network.** These experiments measure a local system, including competition between clients and servers for CPU and disk. No results are published here.
+**All nodes share one laptop, one SSD and no real network.** These experiments measure a local system, including competition between clients and servers for CPU and disk. The published results are in [docs/BENCHMARK_RESULTS.md](../docs/BENCHMARK_RESULTS.md).
 
 **The load is closed-loop.** Each client sends its next request only after it has the reply to the last one. When the database stalls, few requests are made, so the stall adds a few slow calls and not one for every request that would have arrived in the meantime. The percentiles therefore hide how long requests that arrive at a fixed rate would have waited, and the throughput is what these clients asked for, not the capacity at a given latency. **Recovery reads a warm page cache.** The follower is killed and started again on a running machine, so its files are still in memory. The times do not include the disk reads after a reboot. Every result, manifest and plot repeats these limits.
 
@@ -28,6 +28,10 @@ make plots RUN=benchmarks/results/REPLACE_WITH_RUN_DIRECTORY
 | recovery | Populate matching WAL sizes by writing fixed counts of 4096-byte values with high automatic snapshot thresholds. Crash and restart a follower with or without a manual snapshot. Record actual WAL bytes, recovery duration and time to catch up. |
 | compaction | Record follower WAL bytes and allocated file bytes before and after verified snapshots across the same populations. Small logs may retain every segment. |
 | etcd | Run each mix with 16 clients and 1024-byte values on each database. |
+
+## Final measurements
+
+`benchmarks/final.py` runs these suites unchanged and adds what they do not record: the environment, the raw fsync latency of the disk, and one sample per second of temperature, clocks, throttling, disk and processes. It keeps the node logs, removes personal paths, and saves everything in `benchmarks/results/final`. It never builds anything, and stops if a binary changed. `benchmarks/report.py` makes every table and plot of the report from these files, and holds the rules for repeats. `report.py --check` lists the points that meet one. The commands are at the end of the report. The sensors and core numbers are those of one laptop.
 
 ## Where the data is
 
