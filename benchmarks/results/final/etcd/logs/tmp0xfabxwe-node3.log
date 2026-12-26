@@ -1,0 +1,17 @@
+{"time":"2026-12-26T10:41:16.598388418+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp0xfabxwe","node":3,"members":3,"data_dir":".data/tmp0xfabxwe/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T10:41:16.598416992+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:41:16.623357654+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":24910962}
+{"time":"2026-12-26T10:41:16.623506925+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T10:41:17.204124869+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T10:41:17.211075018+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:41:17.211107934+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T10:41:17.211109923+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T10:41:17.215724013+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T10:41:17.215735494+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T10:41:17.215738644+05:30","level":"INFO","msg":"leader changed","from":0,"to":3,"term":1}
+{"time":"2026-12-26T10:41:21.366562097+05:30","level":"INFO","msg":"snapshot saved","index":10010,"term":1,"bytes":267134,"duration":4383143}
+{"time":"2026-12-26T10:41:25.406609548+05:30","level":"INFO","msg":"snapshot saved","index":20021,"term":1,"bytes":267134,"duration":4637936}
+{"time":"2026-12-26T10:41:29.304472112+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":1,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7001: connect: connection refused\""}
+{"time":"2026-12-26T10:41:29.404163064+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":2,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7002: connect: connection refused\""}
+{"time":"2026-12-26T10:41:29.501913475+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:41:29.502082871+05:30","level":"INFO","msg":"stopped"}

@@ -1,0 +1,15 @@
+{
+  "before": {
+    "log": 8510350,
+    "snapshot": 0,
+    "disk": 8523776
+  },
+  "after": {
+    "log": 8510350,
+    "snapshot": 2065,
+    "disk": 9580544
+  },
+  "entries": 2048,
+  "ready_ns": 111418402,
+  "recovery_s": 0.022233438
+}

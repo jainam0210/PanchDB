@@ -1,0 +1,56 @@
+{"time":"2026-12-26T09:50:32.492580065+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpkxxits0u","node":1,"members":1,"data_dir":".data/tmpkxxits0u/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T09:50:32.492635269+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:50:32.510256728+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":17577339}
+{"time":"2026-12-26T09:50:32.5104091+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T09:50:33.049766424+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:50:33.049801285+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T09:50:33.049808102+05:30","level":"INFO","msg":"role changed","from":"follower","to":"leader","term":1}
+{"time":"2026-12-26T09:50:33.049811889+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T09:50:33.049814302+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T09:51:58.600753013+05:30","level":"INFO","msg":"snapshot saved","index":10000,"term":1,"bytes":268718,"duration":4505471}
+{"time":"2026-12-26T09:52:12.114573562+05:30","level":"INFO","msg":"snapshot saved","index":20000,"term":1,"bytes":268806,"duration":4480112}
+{"time":"2026-12-26T09:52:23.775352523+05:30","level":"INFO","msg":"snapshot saved","index":30011,"term":1,"bytes":269510,"duration":4239898}
+{"time":"2026-12-26T09:52:25.235473416+05:30","level":"INFO","msg":"snapshot saved","index":40011,"term":1,"bytes":269510,"duration":4337672}
+{"time":"2026-12-26T09:52:26.69161167+05:30","level":"INFO","msg":"snapshot saved","index":50014,"term":1,"bytes":269510,"duration":4271405}
+{"time":"2026-12-26T09:52:28.156325961+05:30","level":"INFO","msg":"snapshot saved","index":60014,"term":1,"bytes":269510,"duration":12007029}
+{"time":"2026-12-26T09:52:29.622980867+05:30","level":"INFO","msg":"snapshot saved","index":70024,"term":1,"bytes":269510,"duration":4102992}
+{"time":"2026-12-26T09:52:31.083477343+05:30","level":"INFO","msg":"snapshot saved","index":80024,"term":1,"bytes":269510,"duration":4639652}
+{"time":"2026-12-26T09:52:32.57426348+05:30","level":"INFO","msg":"snapshot saved","index":90026,"term":1,"bytes":269510,"duration":4377706}
+{"time":"2026-12-26T09:52:34.05367048+05:30","level":"INFO","msg":"snapshot saved","index":100026,"term":1,"bytes":269510,"duration":4311731}
+{"time":"2026-12-26T09:52:35.540968605+05:30","level":"INFO","msg":"snapshot saved","index":110026,"term":1,"bytes":269510,"duration":4358240}
+{"time":"2026-12-26T09:52:37.025878342+05:30","level":"INFO","msg":"snapshot saved","index":120026,"term":1,"bytes":270214,"duration":4228163}
+{"time":"2026-12-26T09:52:38.505022839+05:30","level":"INFO","msg":"snapshot saved","index":130027,"term":1,"bytes":270214,"duration":4466226}
+{"time":"2026-12-26T09:52:39.995444242+05:30","level":"INFO","msg":"snapshot saved","index":140027,"term":1,"bytes":270214,"duration":4275797}
+{"time":"2026-12-26T09:52:41.473696133+05:30","level":"INFO","msg":"snapshot saved","index":150027,"term":1,"bytes":270214,"duration":4458353}
+{"time":"2026-12-26T09:52:42.965850131+05:30","level":"INFO","msg":"snapshot saved","index":160027,"term":1,"bytes":270214,"duration":4615045}
+{"time":"2026-12-26T09:52:44.44616995+05:30","level":"INFO","msg":"snapshot saved","index":170027,"term":1,"bytes":270214,"duration":4275252}
+{"time":"2026-12-26T09:52:45.944219723+05:30","level":"INFO","msg":"snapshot saved","index":180027,"term":1,"bytes":270214,"duration":4297344}
+{"time":"2026-12-26T09:52:47.418569325+05:30","level":"INFO","msg":"snapshot saved","index":190027,"term":1,"bytes":270214,"duration":4252579}
+{"time":"2026-12-26T09:52:48.936446156+05:30","level":"INFO","msg":"snapshot saved","index":200028,"term":1,"bytes":270918,"duration":4205180}
+{"time":"2026-12-26T09:52:50.415481132+05:30","level":"INFO","msg":"snapshot saved","index":210038,"term":1,"bytes":270918,"duration":4330083}
+{"time":"2026-12-26T09:52:51.923138881+05:30","level":"INFO","msg":"snapshot saved","index":220039,"term":1,"bytes":270918,"duration":4272319}
+{"time":"2026-12-26T09:52:53.39444321+05:30","level":"INFO","msg":"snapshot saved","index":230039,"term":1,"bytes":270918,"duration":4391720}
+{"time":"2026-12-26T09:52:54.903246116+05:30","level":"INFO","msg":"snapshot saved","index":240039,"term":1,"bytes":270918,"duration":4290517}
+{"time":"2026-12-26T09:52:56.36623609+05:30","level":"INFO","msg":"snapshot saved","index":250039,"term":1,"bytes":270918,"duration":4205508}
+{"time":"2026-12-26T09:52:57.848326692+05:30","level":"INFO","msg":"snapshot saved","index":260039,"term":1,"bytes":270918,"duration":4313667}
+{"time":"2026-12-26T09:52:59.358691399+05:30","level":"INFO","msg":"snapshot saved","index":270039,"term":1,"bytes":270918,"duration":4325178}
+{"time":"2026-12-26T09:53:24.500474771+05:30","level":"INFO","msg":"snapshot saved","index":280039,"term":1,"bytes":271050,"duration":4402766}
+{"time":"2026-12-26T09:53:44.735234616+05:30","level":"INFO","msg":"snapshot saved","index":290040,"term":1,"bytes":271754,"duration":3568022}
+{"time":"2026-12-26T09:53:58.188363458+05:30","level":"INFO","msg":"snapshot saved","index":300041,"term":1,"bytes":272458,"duration":4537276}
+{"time":"2026-12-26T09:54:11.46252584+05:30","level":"INFO","msg":"snapshot saved","index":310041,"term":1,"bytes":273162,"duration":2805591}
+{"time":"2026-12-26T09:54:25.672346013+05:30","level":"INFO","msg":"snapshot saved","index":320041,"term":1,"bytes":273206,"duration":4558658}
+{"time":"2026-12-26T09:54:40.174940571+05:30","level":"INFO","msg":"snapshot saved","index":330041,"term":1,"bytes":273294,"duration":4546439}
+{"time":"2026-12-26T09:54:52.172573746+05:30","level":"INFO","msg":"snapshot saved","index":340041,"term":1,"bytes":273998,"duration":4155417}
+{"time":"2026-12-26T09:54:55.110501801+05:30","level":"INFO","msg":"snapshot saved","index":350043,"term":1,"bytes":273998,"duration":4512289}
+{"time":"2026-12-26T09:54:58.081390778+05:30","level":"INFO","msg":"snapshot saved","index":360045,"term":1,"bytes":273998,"duration":4521080}
+{"time":"2026-12-26T09:55:01.053798153+05:30","level":"INFO","msg":"snapshot saved","index":370046,"term":1,"bytes":273998,"duration":4184307}
+{"time":"2026-12-26T09:55:04.378165273+05:30","level":"INFO","msg":"snapshot saved","index":380053,"term":1,"bytes":274702,"duration":4517654}
+{"time":"2026-12-26T09:55:07.377931841+05:30","level":"INFO","msg":"snapshot saved","index":390055,"term":1,"bytes":274702,"duration":4228026}
+{"time":"2026-12-26T09:55:10.370975346+05:30","level":"INFO","msg":"snapshot saved","index":400059,"term":1,"bytes":274702,"duration":4334418}
+{"time":"2026-12-26T09:55:13.348154445+05:30","level":"INFO","msg":"snapshot saved","index":410061,"term":1,"bytes":274702,"duration":4395859}
+{"time":"2026-12-26T09:55:16.614577288+05:30","level":"INFO","msg":"snapshot saved","index":420061,"term":1,"bytes":275406,"duration":4230063}
+{"time":"2026-12-26T09:55:19.549718958+05:30","level":"INFO","msg":"snapshot saved","index":430066,"term":1,"bytes":275406,"duration":3315603}
+{"time":"2026-12-26T09:55:22.522417212+05:30","level":"INFO","msg":"snapshot saved","index":440070,"term":1,"bytes":275406,"duration":4474584}
+{"time":"2026-12-26T09:55:25.493520181+05:30","level":"INFO","msg":"snapshot saved","index":450074,"term":1,"bytes":275406,"duration":4189935}
+{"time":"2026-12-26T09:55:28.367782298+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:55:28.367940661+05:30","level":"INFO","msg":"stopped"}

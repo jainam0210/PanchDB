@@ -1,0 +1,16 @@
+{"time":"2026-12-26T11:15:09.51988876+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpavggbodc","node":1,"members":3,"data_dir":".data/tmpavggbodc/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T11:15:09.519943455+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T11:15:09.54535826+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":25371981}
+{"time":"2026-12-26T11:15:09.545564786+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T11:15:10.185974848+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T11:15:10.193554753+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T11:15:10.19358791+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T11:15:10.193593368+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T11:15:10.198723076+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T11:15:10.198755732+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T11:15:10.198759344+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T11:15:10.295477988+05:30","level":"WARN","msg":"fault set","peer":2,"block_outbound":false,"block_inbound":false,"drop":0,"delay_ms":25,"jitter_ms":0}
+{"time":"2026-12-26T11:15:10.29957069+05:30","level":"WARN","msg":"fault set","peer":3,"block_outbound":false,"block_inbound":false,"drop":0,"delay_ms":25,"jitter_ms":0}
+{"time":"2026-12-26T11:15:22.508439197+05:30","level":"WARN","msg":"faults cleared"}
+{"time":"2026-12-26T11:15:22.509689702+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T11:15:22.509910644+05:30","level":"INFO","msg":"stopped"}

@@ -1,0 +1,8 @@
+{"time":"2026-12-26T11:08:57.452172763+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpreln_cjv","node":1,"members":3,"data_dir":".data/tmpreln_cjv/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T11:08:57.452250403+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T11:08:57.473233975+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":20940651}
+{"time":"2026-12-26T11:08:57.473417909+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T11:08:58.235014049+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T11:08:58.237526746+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T11:09:11.621913794+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T11:09:11.622122282+05:30","level":"INFO","msg":"stopped"}

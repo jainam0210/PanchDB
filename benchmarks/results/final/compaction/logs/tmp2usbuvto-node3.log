@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:38:40.087834641+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp2usbuvto","node":3,"members":3,"data_dir":".data/tmp2usbuvto/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T10:38:40.087864634+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:38:40.111697216+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":23704604}
+{"time":"2026-12-26T10:38:40.111813895+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T10:38:40.761638182+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:38:40.763725706+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:38:42.239528917+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:38:42.239912739+05:30","level":"INFO","msg":"stopped"}

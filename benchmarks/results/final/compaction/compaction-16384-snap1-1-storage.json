@@ -1,0 +1,13 @@
+{
+  "before": {
+    "log": 68079754,
+    "snapshot": 0,
+    "disk": 68120576
+  },
+  "after": {
+    "log": 17838465,
+    "snapshot": 16401,
+    "disk": 18915328
+  },
+  "entries": 16384
+}

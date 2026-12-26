@@ -1,0 +1,14 @@
+{"time":"2026-12-26T10:36:24.966972351+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpi349riso","node":1,"members":3,"data_dir":".data/tmpi349riso/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T10:36:24.967007326+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:36:24.992064612+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":25029191}
+{"time":"2026-12-26T10:36:24.992369986+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T10:36:25.615339358+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:36:25.616789957+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:36:33.145479771+05:30","level":"INFO","msg":"snapshot saved","index":16401,"term":1,"bytes":1053566,"duration":4761738}
+{"time":"2026-12-26T10:36:33.371881978+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpi349riso","node":1,"members":3,"data_dir":".data/tmpi349riso/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T10:36:33.371914275+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:36:33.399259112+05:30","level":"INFO","msg":"recovered","new":false,"term":1,"snapshot_index":16401,"last_index":16401,"entries":4289,"segments":2,"duration":27314010}
+{"time":"2026-12-26T10:36:33.399519547+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T10:36:33.464915554+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:36:33.481533162+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:36:33.481739988+05:30","level":"INFO","msg":"stopped"}

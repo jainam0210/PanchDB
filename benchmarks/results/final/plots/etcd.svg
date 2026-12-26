@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 854 420" width="854" height="420" font-family="system-ui, sans-serif" font-size="12">
+<title>PanchDB and etcd, three nodes</title>
+<desc>All nodes share one laptop, one SSD and no real network. The load is closed-loop: each client sends its next request only after the last reply, so during a stall few requests are made, and the latencies hide how long requests that arrive at a fixed rate would have waited. Recovery reads a warm page cache: a killed process leaves its files in memory, so the times do not include the disk reads after a reboot.</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="16.0" y="24.0" fill="#191919" font-size="16" text-anchor="start">PanchDB and etcd, three nodes</text>
+<text x="16.0" y="42.0" fill="#666666" font-size="12" text-anchor="start">successful calls per second, 16 clients, 1 KiB, durable, linearizable, log scale</text>
+<rect x="64" y="52" width="12" height="12" rx="3" fill="#257de0"/>
+<text x="82.0" y="62.0" fill="#191919" font-size="12" text-anchor="start">PanchDB</text>
+<rect x="254" y="52" width="12" height="12" rx="3" fill="#f47230"/>
+<text x="272.0" y="62.0" fill="#191919" font-size="12" text-anchor="start">etcd 3.6.5</text>
+<line x1="64" y1="314.0" x2="824" y2="314.0" stroke="#e4e4e4"/>
+<text x="56.0" y="318.0" fill="#666666" font-size="11" text-anchor="end">1,000</text>
+<line x1="64" y1="199.0" x2="824" y2="199.0" stroke="#e4e4e4"/>
+<text x="56.0" y="203.0" fill="#666666" font-size="11" text-anchor="end">10,000</text>
+<line x1="64" y1="84.0" x2="824" y2="84.0" stroke="#e4e4e4"/>
+<text x="56.0" y="88.0" fill="#666666" font-size="11" text-anchor="end">100,000</text>
+<text x="159.0" y="332.0" fill="#666666" font-size="11" text-anchor="middle">read-only</text>
+<text x="349.0" y="332.0" fill="#666666" font-size="11" text-anchor="middle">write-only</text>
+<text x="539.0" y="332.0" fill="#666666" font-size="11" text-anchor="middle">95/5</text>
+<text x="729.0" y="332.0" fill="#666666" font-size="11" text-anchor="middle">50/50</text>
+<line x1="156.0" y1="142.6" x2="156.0" y2="140.6" stroke="#257de0" stroke-width="1.5"/>
+<line x1="346.0" y1="268.3" x2="346.0" y2="267.0" stroke="#257de0" stroke-width="1.5"/>
+<line x1="536.0" y1="216.6" x2="536.0" y2="216.3" stroke="#257de0" stroke-width="1.5"/>
+<line x1="726.0" y1="269.2" x2="726.0" y2="268.8" stroke="#257de0" stroke-width="1.5"/>
+<circle cx="156.0" cy="141.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="346.0" cy="267.6" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="536.0" cy="216.4" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="726.0" cy="269.0" r="4" fill="#257de0" stroke="#ffffff" stroke-width="1.5"/>
+<line x1="162.0" y1="132.2" x2="162.0" y2="131.2" stroke="#f47230" stroke-width="1.5"/>
+<line x1="352.0" y1="266.1" x2="352.0" y2="265.2" stroke="#f47230" stroke-width="1.5"/>
+<line x1="542.0" y1="225.1" x2="542.0" y2="205.7" stroke="#f47230" stroke-width="1.5"/>
+<line x1="732.0" y1="271.2" x2="732.0" y2="267.4" stroke="#f47230" stroke-width="1.5"/>
+<circle cx="162.0" cy="131.5" r="4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="352.0" cy="265.4" r="4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="542.0" cy="208.8" r="4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<circle cx="732.0" cy="267.7" r="4" fill="#f47230" stroke="#ffffff" stroke-width="1.5"/>
+<text x="16.0" y="406.0" fill="#666666" font-size="11" text-anchor="start">commit afb3402 · median, whiskers min to max of the trials · loopback, one laptop, one SSD, closed loop · 95/5: the databases are from different passes, see etcd-passes</text>
+</svg>

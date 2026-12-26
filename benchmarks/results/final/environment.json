@@ -1,0 +1,78 @@
+{
+  "time": "2026-12-26T09:31:23+0530",
+  "commit": "afb34025f99ff92a403926ab01909fc1de091540",
+  "tree": "clean, except for the new untracked files of this step",
+  "binaries_sha256": {
+    "panchd": "7fdc982ea10fa6d6ea8a42be422d42172d3f236ac6f726fc8a804f535f789665",
+    "panchctl": "521f57c793d9890f4bb2a538661224ce7403da56f47f51a2aef6a5076dc2059c",
+    "panchbench": "13833c3e03ceedbbf6c653a31c0777c5ecffe331f0213d9949531637654258a4",
+    "etcdbench": "4113e109e4b4e37dfbb97f02c56881183d1c7760900293dd0753e13da743f6b8",
+    "etcd": "030b4b2efd1bcc9ab043080c35f7bb68551e962b23efe62e2f2713429bd9e0f2"
+  },
+  "binaries_build": {
+    "panchd": "\tpath\tgithub.com/jainam0210/PanchDB/cmd/panchd\n\tmod\tgithub.com/jainam0210/PanchDB\tv0.0.0-20261225171118-afb34025f99f\t\n\tdep\tgithub.com/beorn7/perks\tv1.0.1\th1:VlbKKnNfV8bJzeqoa4cOKqO6bYr3WgKZxO8Z16+hsOM=\n\tdep\tgithub.com/cespare/xxhash/v2\tv2.3.0\th1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=\n\tdep\tgithub.com/munnerz/goautoneg\tv0.0.0-20191010083416-a7dc8b61c822\th1:C3w9PqII01/Oq1c1nUAm88MOHcQC9l5mIlSMApZMrHA=\n\tdep\tgithub.com/prometheus/client_golang\tv1.25.0\th1:cDtW1TcFsMi1RJc8khwCKB4VhzwV04aKqbYtNOXuiK0=\n\tdep\tgithub.com/prometheus/client_model\tv0.6.3\th1:O0jaTVAYNxTHYInEPFJt5I3+sN8zqBtVMPTB1qyxiEo=\n\tdep\tgithub.com/prometheus/common\tv0.72.0\th1:tAYsE+sPJxIncDAobm4H5aQjmox9ZxEIIqPbiffa8G4=\n\tdep\tgithub.com/prometheus/procfs\tv0.22.0\th1:6q9+/JL9IKAPbCmBrv9n5O5Ty3NKnciV5X7YGw0oics=\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=\n\tdep\tgo.yaml.in/yaml/v3\tv3.0.6\th1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM=\n\tdep\tgolang.org/x/net\tv0.60.0\th1:79p50tfZlm0J9YfoDsSi639qSXNGVwEzOPLCxM2FsYU=\n\tdep\tgolang.org/x/sys\tv0.48.0\th1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=\n\tdep\tgolang.org/x/text\tv0.42.0\th1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4LfdpmlUZqI=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260921155816-b14227669459\th1:b0xCahf3FK2m2Cv0p4vTozGPWncCvLfwV86UNg8xWU8=\n\tdep\tgoogle.golang.org/grpc\tv1.86.0\th1:6fjQ2dP70r1tBE0hu+9JwTqJQFM4DtwWP/nh21yt97k=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\tCGO_ENABLED=1\n\tbuild\tCGO_CFLAGS=\n\tbuild\tCGO_CPPFLAGS=\n\tbuild\tCGO_CXXFLAGS=\n\tbuild\tCGO_LDFLAGS=\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=linux\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=afb34025f99ff92a403926ab01909fc1de091540\n\tbuild\tvcs.time=2026-12-25T17:11:18Z\n\tbuild\tvcs.modified=false",
+    "panchctl": "\tpath\tgithub.com/jainam0210/PanchDB/cmd/panchctl\n\tmod\tgithub.com/jainam0210/PanchDB\tv0.0.0-20261225171118-afb34025f99f\t\n\tdep\tgithub.com/spf13/cobra\tv1.10.2\th1:DMTTonx5m65Ic0GOoRY2c16WCbHxOOw6xxezuLaBpcU=\n\tdep\tgithub.com/spf13/pflag\tv1.0.9\th1:9exaQaMOCwffKiiiYk6/BndUBv+iRViNW+4lEMi0PvY=\n\tdep\tgolang.org/x/net\tv0.60.0\th1:79p50tfZlm0J9YfoDsSi639qSXNGVwEzOPLCxM2FsYU=\n\tdep\tgolang.org/x/sys\tv0.48.0\th1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=\n\tdep\tgolang.org/x/text\tv0.42.0\th1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4LfdpmlUZqI=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260921155816-b14227669459\th1:b0xCahf3FK2m2Cv0p4vTozGPWncCvLfwV86UNg8xWU8=\n\tdep\tgoogle.golang.org/grpc\tv1.86.0\th1:6fjQ2dP70r1tBE0hu+9JwTqJQFM4DtwWP/nh21yt97k=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\tCGO_ENABLED=1\n\tbuild\tCGO_CFLAGS=\n\tbuild\tCGO_CPPFLAGS=\n\tbuild\tCGO_CXXFLAGS=\n\tbuild\tCGO_LDFLAGS=\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=linux\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=afb34025f99ff92a403926ab01909fc1de091540\n\tbuild\tvcs.time=2026-12-25T17:11:18Z\n\tbuild\tvcs.modified=false",
+    "panchbench": "\tpath\tgithub.com/jainam0210/PanchDB/cmd/panchbench\n\tmod\tgithub.com/jainam0210/PanchDB\tv0.0.0-20261225171118-afb34025f99f\t\n\tdep\tgolang.org/x/net\tv0.60.0\th1:79p50tfZlm0J9YfoDsSi639qSXNGVwEzOPLCxM2FsYU=\n\tdep\tgolang.org/x/sys\tv0.48.0\th1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=\n\tdep\tgolang.org/x/text\tv0.42.0\th1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4LfdpmlUZqI=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260921155816-b14227669459\th1:b0xCahf3FK2m2Cv0p4vTozGPWncCvLfwV86UNg8xWU8=\n\tdep\tgoogle.golang.org/grpc\tv1.86.0\th1:6fjQ2dP70r1tBE0hu+9JwTqJQFM4DtwWP/nh21yt97k=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\tCGO_ENABLED=1\n\tbuild\tCGO_CFLAGS=\n\tbuild\tCGO_CPPFLAGS=\n\tbuild\tCGO_CXXFLAGS=\n\tbuild\tCGO_LDFLAGS=\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=linux\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=afb34025f99ff92a403926ab01909fc1de091540\n\tbuild\tvcs.time=2026-12-25T17:11:18Z\n\tbuild\tvcs.modified=false",
+    "etcdbench": "\tpath\tgithub.com/jainam0210/PanchDB/benchmarks/etcd\n\tmod\tgithub.com/jainam0210/PanchDB/benchmarks/etcd\tv0.0.0-20261225171118-afb34025f99f\t\n\tdep\tgithub.com/coreos/go-semver\tv0.3.1\th1:yi21YpKnrx1gt5R+la8n5WgS0kCrsPp33dmEyHReZr4=\n\tdep\tgithub.com/coreos/go-systemd/v22\tv22.5.0\th1:RrqgGjYQKalulkV8NGVIfkXQf6YYmOyiJKk8iXXhfZs=\n\tdep\tgithub.com/gogo/protobuf\tv1.3.2\th1:Ov1cvc58UF3b5XjBnZv7+opcTcQFZebYjWzi34vdm4Q=\n\tdep\tgithub.com/golang/protobuf\tv1.5.4\th1:i7eJL8qZTpSEXOPTxNKhASYpMn+8e5Q6AdndVa1dWek=\n\tdep\tgithub.com/grpc-ecosystem/grpc-gateway/v2\tv2.26.3\th1:5ZPtiqj0JL5oKWmcsq4VMaAW5ukBEgSGXEN89zeH1Jo=\n\tdep\tgithub.com/jainam0210/PanchDB\tv0.0.0\n\t=>\t../..\t(devel)\t\n\t\n\tdep\tgo.etcd.io/etcd/api/v3\tv3.6.5\th1:pMMc42276sgR1j1raO/Qv3QI9Af/AuyQUW6CBAWuntA=\n\tdep\tgo.etcd.io/etcd/client/pkg/v3\tv3.6.5\th1:Duz9fAzIZFhYWgRjp/FgNq2gO1jId9Yae/rLn3RrBP8=\n\tdep\tgo.etcd.io/etcd/client/v3\tv3.6.5\th1:yRwZNFBx/35VKHTcLDeO7XVLbCBFbPi+XV4OC3QJf2U=\n\tdep\tgo.uber.org/multierr\tv1.11.0\th1:blXXJkSxSSfBVBlC76pxqeO+LN3aDfLQo+309xJstO0=\n\tdep\tgo.uber.org/zap\tv1.27.0\th1:aJMhYGrd5QSmlpLMr2MftRKl7t8J8PTZPA732ud/XR8=\n\tdep\tgolang.org/x/net\tv0.60.0\th1:79p50tfZlm0J9YfoDsSi639qSXNGVwEzOPLCxM2FsYU=\n\tdep\tgolang.org/x/sys\tv0.48.0\th1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=\n\tdep\tgolang.org/x/text\tv0.42.0\th1:JbOZXgfeCPU9gacVtYliJqOhD+zhrEqK4LfdpmlUZqI=\n\tdep\tgoogle.golang.org/genproto/googleapis/api\tv0.0.0-20260921155816-b14227669459\th1:GS9OIt/j7c8bvBjYNgnKQysVfmV7e4jM0H8ZK95G4t8=\n\tdep\tgoogle.golang.org/genproto/googleapis/rpc\tv0.0.0-20260921155816-b14227669459\th1:b0xCahf3FK2m2Cv0p4vTozGPWncCvLfwV86UNg8xWU8=\n\tdep\tgoogle.golang.org/grpc\tv1.86.0\th1:6fjQ2dP70r1tBE0hu+9JwTqJQFM4DtwWP/nh21yt97k=\n\tdep\tgoogle.golang.org/protobuf\tv1.36.12\th1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fwxc=\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n\tbuild\tCGO_ENABLED=1\n\tbuild\tCGO_CFLAGS=\n\tbuild\tCGO_CPPFLAGS=\n\tbuild\tCGO_CXXFLAGS=\n\tbuild\tCGO_LDFLAGS=\n\tbuild\tGOARCH=amd64\n\tbuild\tGOOS=linux\n\tbuild\tGOAMD64=v1\n\tbuild\tvcs=git\n\tbuild\tvcs.revision=afb34025f99ff92a403926ab01909fc1de091540\n\tbuild\tvcs.time=2026-12-25T17:11:18Z\n\tbuild\tvcs.modified=false"
+  },
+  "machine": {
+    "sys_vendor": "ASUSTeK COMPUTER INC.",
+    "product_name": "ASUS Zenbook 14 UX3405MA_Q425MA",
+    "bios_version": "UX3405MA.308"
+  },
+  "cpu": {
+    "lscpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           46 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  22\nOn-line CPU(s) list:                     0-21\nVendor ID:                               GenuineIntel\nModel name:                              Intel(R) Core(TM) Ultra 7 155H\nCPU family:                              6\nModel:                                   170\nThread(s) per core:                      2\nCore(s) per socket:                      16\nSocket(s):                               1\nStepping:                                4\nCPU(s) scaling MHz:                      28%\nCPU max MHz:                             4800.0000\nCPU min MHz:                             400.0000\nBogoMIPS:                                5990.40\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush dts acpi mmx fxsr sse sse2 ss ht tm pbe syscall nx pdpe1gb rdtscp lm constant_tsc art arch_perfmon pebs bts rep_good nopl xtopology nonstop_tsc cpuid aperfmperf tsc_known_freq pni pclmulqdq dtes64 monitor ds_cpl vmx smx est tm2 ssse3 sdbg fma cx16 xtpr pdcm pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand lahf_lm abm 3dnowprefetch cpuid_fault epb ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow flexpriority ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb intel_pt sha_ni xsaveopt xsavec xgetbv1 xsaves split_lock_detect user_shstk avx_vnni dtherm ida arat pln pts hwp hwp_notify hwp_act_window hwp_epp hwp_pkg_req hfi vnmi umip pku ospke waitpkg gfni vaes vpclmulqdq rdpid bus_lock_detect movdiri movdir64b fsrm md_clear serialize arch_lbr ibt flush_l1d arch_capabilities\nVirtualization:                          VT-x\nL1d cache:                               544 KiB (14 instances)\nL1i cache:                               896 KiB (14 instances)\nL2 cache:                                18 MiB (9 instances)\nL3 cache:                                24 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-21\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS Not affected; BHI BHI_DIS_S\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Mitigation; IBPB before exit to userspace",
+    "performance_threads": "0-11",
+    "efficiency_cores": "12-19",
+    "low_power_efficiency_cores": "20-21",
+    "driver": "intel_pstate",
+    "pstate": "active",
+    "governor": [
+      "powersave"
+    ],
+    "energy_preference": [
+      "performance"
+    ],
+    "max_khz": {
+      "P": "4500000",
+      "E": "3800000",
+      "LPE": "2500000"
+    },
+    "turbo_disabled": "0"
+  },
+  "power": {
+    "profile": "performance",
+    "ac_online": "1",
+    "battery": "Charging",
+    "charge": "98"
+  },
+  "memory": "total        used        free      shared  buff/cache   available\nMem:            14Gi       2.1Gi       7.6Gi       300Mi       5.4Gi        12Gi\nSwap:           15Gi          0B        15Gi",
+  "disk": {
+    "model": "MTFDKBA1T0QFM-1BD1AABGB",
+    "firmware": "V3MA101",
+    "write_cache": "write back",
+    "scheduler": "[none] mq-deadline",
+    "filesystem": "ext4 rw,relatime",
+    "usage": "Size  Used Avail Use%\n 346G  236G   93G  72%"
+  },
+  "os": "Ubuntu 26.04.1 LTS",
+  "kernel": "7.0.0-48-generic",
+  "go": "go version go1.27.5 linux/amd64",
+  "python": "3.14.4",
+  "etcd": "etcd Version: 3.6.5\nGit SHA: a061450\nGo Version: go1.24.7\nGo OS/Arch: linux/amd64",
+  "services": {
+    "mongod": "active",
+    "docker": "active",
+    "containerd": "active",
+    "unattended-upgrades": "active",
+    "apt-daily.timer": "active",
+    "apt-daily-upgrade.timer": "active",
+    "fwupd-refresh.timer": "active",
+    "anacron.timer": "active",
+    "thermald": "active",
+    "localsearch-3 (user)": "active"
+  },
+  "uptime": "09:31:24 up 14 min,  1 user,  load average: 1.06, 1.23, 0.76",
+  "node_config": "cluster_id: panchdb-3\nnode_id: 1\ndata_dir: .data/<run>/node1\npeer_listen: 127.0.0.1:7001\nclient_listen: 127.0.0.1:8001\nmetrics_listen: 127.0.0.1:9001\nfault_injection: true\nsync: always\nsnapshot: {entries: 10000, log_bytes: 67108864, tail_entries: 1000, max_incoming_bytes: 1073741824}\nlimits: {group_commit_events: 1024}\nmembers:\n  - {id: 1, peer_address: \"127.0.0.1:7001\", client_address: \"127.0.0.1:8001\"}\n  - {id: 2, peer_address: \"127.0.0.1:7002\", client_address: \"127.0.0.1:8002\"}\n  - {id: 3, peer_address: \"127.0.0.1:7003\", client_address: \"127.0.0.1:8003\"}\n",
+  "timing_defaults": "tick 10ms, heartbeat 50ms, election timeout 500ms to 1000ms"
+}

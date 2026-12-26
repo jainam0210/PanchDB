@@ -1,0 +1,8 @@
+{"time":"2026-12-26T09:37:33.322787595+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpotelc561","node":3,"members":3,"data_dir":".data/tmpotelc561/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T09:37:33.322827629+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:37:33.343948985+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":21078850}
+{"time":"2026-12-26T09:37:33.34422982+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T09:37:33.893114068+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:37:33.89654096+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T09:37:47.426709468+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:37:47.426968129+05:30","level":"INFO","msg":"stopped"}

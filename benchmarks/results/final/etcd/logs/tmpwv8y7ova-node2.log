@@ -1,0 +1,17 @@
+{"time":"2026-12-26T10:41:29.616073855+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpwv8y7ova","node":2,"members":3,"data_dir":".data/tmpwv8y7ova/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T10:41:29.616104082+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:41:29.635412533+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":19274106}
+{"time":"2026-12-26T10:41:29.635518514+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T10:41:30.485620928+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T10:41:30.492565896+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:41:30.492599595+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T10:41:30.492604254+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T10:41:30.498260449+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T10:41:30.498275816+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T10:41:30.498279275+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:41:34.621647707+05:30","level":"INFO","msg":"snapshot saved","index":10014,"term":1,"bytes":267134,"duration":5205676}
+{"time":"2026-12-26T10:41:38.539875093+05:30","level":"INFO","msg":"snapshot saved","index":20014,"term":1,"bytes":267134,"duration":4755726}
+{"time":"2026-12-26T10:41:42.542721721+05:30","level":"INFO","msg":"snapshot saved","index":30016,"term":1,"bytes":267134,"duration":4216471}
+{"time":"2026-12-26T10:41:42.646204912+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":1,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7001: connect: connection refused\""}
+{"time":"2026-12-26T10:41:42.734135736+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:41:42.734465798+05:30","level":"INFO","msg":"stopped"}

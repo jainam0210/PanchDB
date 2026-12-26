@@ -1,0 +1,11 @@
+{"time":"2026-12-26T09:36:50.58553011+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp4reobeta","node":3,"members":3,"data_dir":".data/tmp4reobeta/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T09:36:50.585553354+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:36:50.608194791+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":22624038}
+{"time":"2026-12-26T09:36:50.608303771+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T09:36:51.219982262+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:36:51.222456271+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T09:36:56.339578171+05:30","level":"INFO","msg":"snapshot saved","index":10001,"term":1,"bytes":267134,"duration":4258157}
+{"time":"2026-12-26T09:37:00.41747755+05:30","level":"INFO","msg":"snapshot saved","index":20003,"term":1,"bytes":267134,"duration":4469267}
+{"time":"2026-12-26T09:37:04.387145548+05:30","level":"INFO","msg":"snapshot saved","index":30003,"term":1,"bytes":267134,"duration":4724600}
+{"time":"2026-12-26T09:37:04.683309103+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:37:04.683690137+05:30","level":"INFO","msg":"stopped"}

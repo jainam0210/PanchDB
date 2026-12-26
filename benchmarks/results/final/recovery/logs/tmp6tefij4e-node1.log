@@ -1,0 +1,14 @@
+{"time":"2026-12-26T10:37:15.156432108+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp6tefij4e","node":1,"members":3,"data_dir":".data/tmp6tefij4e/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T10:37:15.156461679+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:37:15.182914797+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":26427797}
+{"time":"2026-12-26T10:37:15.183054536+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T10:37:15.695216532+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:37:15.696782355+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:37:19.57531352+05:30","level":"INFO","msg":"snapshot saved","index":8209,"term":1,"bytes":1053566,"duration":3896313}
+{"time":"2026-12-26T10:37:19.694672463+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp6tefij4e","node":1,"members":3,"data_dir":".data/tmp6tefij4e/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T10:37:19.6947133+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:37:19.718629528+05:30","level":"INFO","msg":"recovered","new":false,"term":1,"snapshot_index":8209,"last_index":8209,"entries":4156,"segments":2,"duration":23877603}
+{"time":"2026-12-26T10:37:19.718754442+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T10:37:19.745030726+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:37:19.802377241+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:37:19.802558421+05:30","level":"INFO","msg":"stopped"}

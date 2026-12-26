@@ -1,0 +1,15 @@
+{"time":"2026-12-26T10:45:26.754424354+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp8lkgt6s2","node":2,"members":3,"data_dir":".data/tmp8lkgt6s2/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T10:45:26.754445662+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:45:26.781427756+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":26957890}
+{"time":"2026-12-26T10:45:26.781580042+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T10:45:27.302569669+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T10:45:27.311052957+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:45:27.311067291+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T10:45:27.311070421+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T10:45:27.316572944+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T10:45:27.316602509+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T10:45:27.316606233+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:45:36.564396966+05:30","level":"INFO","msg":"snapshot saved","index":10001,"term":1,"bytes":267134,"duration":5077451}
+{"time":"2026-12-26T10:45:40.712069331+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":1,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7001: connect: connection refused\""}
+{"time":"2026-12-26T10:45:40.812000373+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:45:40.812233022+05:30","level":"INFO","msg":"stopped"}

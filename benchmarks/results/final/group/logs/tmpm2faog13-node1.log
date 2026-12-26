@@ -1,0 +1,22 @@
+{"time":"2026-12-26T09:44:18.066258091+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpm2faog13","node":1,"members":3,"data_dir":".data/tmpm2faog13/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T09:44:18.06633089+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:44:18.093560986+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":27169820}
+{"time":"2026-12-26T09:44:18.093783119+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T09:44:18.704493578+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T09:44:18.721359305+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:44:18.721387582+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T09:44:18.721392776+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T09:44:18.726785616+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T09:44:18.726801557+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T09:44:18.72680498+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T09:44:19.988863603+05:30","level":"INFO","msg":"snapshot saved","index":10026,"term":1,"bytes":269246,"duration":4673200}
+{"time":"2026-12-26T09:44:21.190873247+05:30","level":"INFO","msg":"snapshot saved","index":20044,"term":1,"bytes":269246,"duration":4570237}
+{"time":"2026-12-26T09:44:22.393618356+05:30","level":"INFO","msg":"snapshot saved","index":30063,"term":1,"bytes":269246,"duration":5083232}
+{"time":"2026-12-26T09:44:23.612714863+05:30","level":"INFO","msg":"snapshot saved","index":40087,"term":1,"bytes":269246,"duration":4892220}
+{"time":"2026-12-26T09:44:24.804812596+05:30","level":"INFO","msg":"snapshot saved","index":50100,"term":1,"bytes":269246,"duration":5404631}
+{"time":"2026-12-26T09:44:26.013843178+05:30","level":"INFO","msg":"snapshot saved","index":60133,"term":1,"bytes":269246,"duration":5669795}
+{"time":"2026-12-26T09:44:27.22127217+05:30","level":"INFO","msg":"snapshot saved","index":70141,"term":1,"bytes":269246,"duration":4735299}
+{"time":"2026-12-26T09:44:28.399463829+05:30","level":"INFO","msg":"snapshot saved","index":80145,"term":1,"bytes":269246,"duration":3901067}
+{"time":"2026-12-26T09:44:29.637668516+05:30","level":"INFO","msg":"snapshot saved","index":90179,"term":1,"bytes":269246,"duration":4645205}
+{"time":"2026-12-26T09:44:30.777191468+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:44:30.777515709+05:30","level":"INFO","msg":"stopped"}

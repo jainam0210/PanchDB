@@ -1,0 +1,16 @@
+{"time":"2026-12-26T09:34:45.114874893+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpaeypy5i8","node":2,"members":3,"data_dir":".data/tmpaeypy5i8/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T09:34:45.114907772+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:34:45.141245757+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":26310865}
+{"time":"2026-12-26T09:34:45.141400439+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T09:34:45.842324669+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T09:34:45.859022384+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:34:45.859044476+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T09:34:45.859048976+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T09:34:45.863748349+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T09:34:45.863772746+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T09:34:45.863776145+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T09:34:49.994380782+05:30","level":"INFO","msg":"snapshot saved","index":10009,"term":1,"bytes":267134,"duration":4447452}
+{"time":"2026-12-26T09:34:54.130497928+05:30","level":"INFO","msg":"snapshot saved","index":20021,"term":1,"bytes":267134,"duration":4808554}
+{"time":"2026-12-26T09:34:57.972742073+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":1,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7001: connect: connection refused\""}
+{"time":"2026-12-26T09:34:58.026051403+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:34:58.026201543+05:30","level":"INFO","msg":"stopped"}

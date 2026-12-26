@@ -1,0 +1,15 @@
+{"time":"2026-12-26T10:37:20.114786579+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpximn13cg","node":1,"members":3,"data_dir":".data/tmpximn13cg/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T10:37:20.114826821+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:37:20.138028823+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":23176225}
+{"time":"2026-12-26T10:37:20.138137834+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T10:37:20.688782099+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T10:37:20.695034093+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:37:20.695041072+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T10:37:20.695042913+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T10:37:20.700744111+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T10:37:20.700759845+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T10:37:20.700763453+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:37:28.499181418+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":2,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7002: connect: connection refused\""}
+{"time":"2026-12-26T10:37:28.649054149+05:30","level":"INFO","msg":"the peer answers again","peer":2}
+{"time":"2026-12-26T10:37:28.772976618+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:37:28.773332846+05:30","level":"INFO","msg":"stopped"}

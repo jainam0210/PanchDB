@@ -1,0 +1,1 @@
+repeats: reads-linearizable reads-stale

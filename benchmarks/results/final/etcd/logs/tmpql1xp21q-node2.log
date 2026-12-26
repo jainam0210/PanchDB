@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:39:25.792708534+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpql1xp21q","node":2,"members":3,"data_dir":".data/tmpql1xp21q/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T10:39:25.820502+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:39:25.845044867+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":24466863}
+{"time":"2026-12-26T10:39:25.84516842+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T10:39:26.506045113+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:39:26.507709489+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:39:39.939830198+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:39:39.94006037+05:30","level":"INFO","msg":"stopped"}

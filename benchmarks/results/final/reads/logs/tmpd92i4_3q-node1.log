@@ -1,0 +1,8 @@
+{"time":"2026-12-26T09:36:21.873988571+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpd92i4_3q","node":1,"members":3,"data_dir":".data/tmpd92i4_3q/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T09:36:21.874027933+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:36:21.906630177+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":32577080}
+{"time":"2026-12-26T09:36:21.906766984+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T09:36:22.577984113+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:36:22.580033164+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T09:36:35.897631772+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:36:35.897855527+05:30","level":"INFO","msg":"stopped"}

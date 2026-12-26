@@ -1,0 +1,18 @@
+{"time":"2026-12-26T09:39:51.658288789+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpr40irh6x","node":2,"members":3,"data_dir":".data/tmpr40irh6x/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T09:39:51.661535149+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:39:51.683930419+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":22349965}
+{"time":"2026-12-26T09:39:51.684052409+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T09:39:52.274881289+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T09:39:52.283002007+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:39:52.283053683+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T09:39:52.283064845+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T09:39:52.287469672+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T09:39:52.287482084+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T09:39:52.287485415+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T09:39:52.340312901+05:30","level":"WARN","msg":"fault set","peer":1,"block_outbound":false,"block_inbound":false,"drop":0,"delay_ms":5,"jitter_ms":0}
+{"time":"2026-12-26T09:39:52.345436229+05:30","level":"WARN","msg":"fault set","peer":3,"block_outbound":false,"block_inbound":false,"drop":0,"delay_ms":5,"jitter_ms":0}
+{"time":"2026-12-26T09:40:04.260726469+05:30","level":"INFO","msg":"snapshot saved","index":10000,"term":1,"bytes":267134,"duration":3712119}
+{"time":"2026-12-26T09:40:04.442648498+05:30","level":"WARN","msg":"faults cleared"}
+{"time":"2026-12-26T09:40:04.443516864+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":1,"error":"rpc error: code = Unavailable desc = error reading from server: EOF"}
+{"time":"2026-12-26T09:40:04.543925623+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:40:04.544215302+05:30","level":"INFO","msg":"stopped"}

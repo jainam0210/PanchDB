@@ -1,0 +1,13 @@
+{"time":"2026-12-26T10:51:20.578959205+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpoecw1dh1","node":1,"members":3,"data_dir":".data/tmpoecw1dh1/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T10:51:20.578991218+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:51:20.607353596+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":28338802}
+{"time":"2026-12-26T10:51:20.607535149+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T10:51:21.167845238+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T10:51:21.175530811+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:51:21.175549028+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T10:51:21.175553094+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T10:51:21.181561842+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T10:51:21.181593577+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T10:51:21.18159696+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:51:34.494709466+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:51:34.495040365+05:30","level":"INFO","msg":"stopped"}

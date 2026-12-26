@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:38:42.352960194+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp7zycgfo6","node":3,"members":3,"data_dir":".data/tmp7zycgfo6/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T10:38:42.353002354+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:38:42.37218435+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":19149346}
+{"time":"2026-12-26T10:38:42.372385895+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T10:38:42.895035545+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:38:42.897768474+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:38:46.930751488+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:38:46.93106328+05:30","level":"INFO","msg":"stopped"}

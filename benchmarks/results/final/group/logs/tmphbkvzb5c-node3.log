@@ -1,0 +1,15 @@
+{"time":"2026-12-26T09:43:38.381890096+05:30","level":"INFO","msg":"starting","cluster":"bench-tmphbkvzb5c","node":3,"members":3,"data_dir":".data/tmphbkvzb5c/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T09:43:38.381938793+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:43:38.404834081+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":22852776}
+{"time":"2026-12-26T09:43:38.405094404+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T09:43:38.966509066+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:43:38.969019801+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T09:43:40.322182708+05:30","level":"INFO","msg":"snapshot saved","index":10000,"term":1,"bytes":269246,"duration":4239584}
+{"time":"2026-12-26T09:43:41.596103193+05:30","level":"INFO","msg":"snapshot saved","index":20024,"term":1,"bytes":269246,"duration":4736066}
+{"time":"2026-12-26T09:43:43.098761542+05:30","level":"INFO","msg":"snapshot saved","index":30075,"term":1,"bytes":269246,"duration":4715163}
+{"time":"2026-12-26T09:43:44.548125479+05:30","level":"INFO","msg":"snapshot saved","index":40110,"term":1,"bytes":269246,"duration":4823800}
+{"time":"2026-12-26T09:43:46.146809085+05:30","level":"INFO","msg":"snapshot saved","index":50159,"term":1,"bytes":269246,"duration":5418005}
+{"time":"2026-12-26T09:43:47.67876656+05:30","level":"INFO","msg":"snapshot saved","index":60166,"term":1,"bytes":269246,"duration":4803640}
+{"time":"2026-12-26T09:43:49.12512232+05:30","level":"INFO","msg":"snapshot saved","index":70189,"term":1,"bytes":269246,"duration":5854048}
+{"time":"2026-12-26T09:43:51.316402947+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:43:51.316811403+05:30","level":"INFO","msg":"stopped"}

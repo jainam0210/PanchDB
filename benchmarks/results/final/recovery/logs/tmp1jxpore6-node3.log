@@ -1,0 +1,16 @@
+{"time":"2026-12-26T10:36:06.024174622+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp1jxpore6","node":3,"members":3,"data_dir":".data/tmp1jxpore6/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T10:36:06.024221463+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:36:06.047128713+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":22866554}
+{"time":"2026-12-26T10:36:06.047297401+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T10:36:06.648098437+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T10:36:06.656794771+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:36:06.656820354+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T10:36:06.656827653+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T10:36:06.663083517+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T10:36:06.663099206+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T10:36:06.663102609+05:30","level":"INFO","msg":"leader changed","from":0,"to":3,"term":1}
+{"time":"2026-12-26T10:36:10.508355652+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":1,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7001: connect: connection refused\""}
+{"time":"2026-12-26T10:36:10.658177285+05:30","level":"INFO","msg":"the peer answers again","peer":1}
+{"time":"2026-12-26T10:36:10.807889523+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":2,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7002: connect: connection refused\""}
+{"time":"2026-12-26T10:36:10.906913099+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:36:10.907044758+05:30","level":"INFO","msg":"stopped"}

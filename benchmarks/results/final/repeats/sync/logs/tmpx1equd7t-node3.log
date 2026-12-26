@@ -1,0 +1,16 @@
+{"time":"2026-12-26T10:49:28.476890011+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpx1equd7t","node":3,"members":3,"data_dir":".data/tmpx1equd7t/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T10:49:28.479687976+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:49:28.496318766+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":16573597}
+{"time":"2026-12-26T10:49:28.496545304+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T10:49:29.456685413+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T10:49:29.662339932+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:49:29.66236737+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T10:49:29.662369328+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T10:49:29.670184887+05:30","level":"INFO","msg":"election lost","term":1}
+{"time":"2026-12-26T10:49:29.670200293+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"follower","term":1}
+{"time":"2026-12-26T10:49:29.670204355+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:49:33.919773719+05:30","level":"INFO","msg":"snapshot saved","index":10009,"term":1,"bytes":267134,"duration":3748755}
+{"time":"2026-12-26T10:49:37.859311969+05:30","level":"INFO","msg":"snapshot saved","index":20016,"term":1,"bytes":267134,"duration":3553670}
+{"time":"2026-12-26T10:49:41.716830151+05:30","level":"INFO","msg":"snapshot saved","index":30017,"term":1,"bytes":267134,"duration":4339680}
+{"time":"2026-12-26T10:49:42.012630162+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:49:42.012902988+05:30","level":"INFO","msg":"stopped"}

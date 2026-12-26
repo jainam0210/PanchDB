@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:51:06.136487282+05:30","level":"INFO","msg":"starting","cluster":"bench-tmple06dd7o","node":2,"members":3,"data_dir":".data/tmple06dd7o/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T10:51:06.136534979+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:51:06.169868405+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":33292390}
+{"time":"2026-12-26T10:51:06.170028616+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T10:51:06.964257491+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:51:06.968206466+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:51:20.370581268+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:51:20.370808208+05:30","level":"INFO","msg":"stopped"}

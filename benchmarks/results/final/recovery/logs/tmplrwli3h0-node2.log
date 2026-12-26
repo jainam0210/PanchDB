@@ -1,0 +1,14 @@
+{"time":"2026-12-26T10:37:29.094235701+05:30","level":"INFO","msg":"starting","cluster":"bench-tmplrwli3h0","node":2,"members":3,"data_dir":".data/tmplrwli3h0/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T10:37:29.097802954+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:37:29.357376527+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":259513640}
+{"time":"2026-12-26T10:37:29.357707645+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T10:37:30.232359107+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:37:30.236724397+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:37:37.855854918+05:30","level":"INFO","msg":"snapshot saved","index":16401,"term":1,"bytes":1053566,"duration":18140232}
+{"time":"2026-12-26T10:37:38.08199023+05:30","level":"INFO","msg":"starting","cluster":"bench-tmplrwli3h0","node":2,"members":3,"data_dir":".data/tmplrwli3h0/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T10:37:38.08203851+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:37:38.11317328+05:30","level":"INFO","msg":"recovered","new":false,"term":1,"snapshot_index":16401,"last_index":16401,"entries":4286,"segments":2,"duration":31084894}
+{"time":"2026-12-26T10:37:38.113290896+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T10:37:38.140770174+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:37:38.29171173+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:37:38.292006934+05:30","level":"INFO","msg":"stopped"}

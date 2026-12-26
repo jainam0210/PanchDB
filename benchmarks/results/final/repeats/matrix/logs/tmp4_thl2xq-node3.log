@@ -1,0 +1,27 @@
+{"time":"2026-12-26T10:55:59.212808949+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp4_thl2xq","node":3,"members":3,"data_dir":".data/tmp4_thl2xq/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T10:55:59.213239829+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:55:59.233995723+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":20729200}
+{"time":"2026-12-26T10:55:59.234096548+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T10:55:59.764236885+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T10:55:59.769427255+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:55:59.769472028+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T10:55:59.769476962+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T10:55:59.775077975+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T10:55:59.775100559+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T10:55:59.775102193+05:30","level":"INFO","msg":"leader changed","from":0,"to":3,"term":1}
+{"time":"2026-12-26T11:02:17.534180196+05:30","level":"INFO","msg":"snapshot saved","index":10000,"term":1,"bytes":63326,"duration":4129571}
+{"time":"2026-12-26T11:02:54.328807333+05:30","level":"INFO","msg":"snapshot saved","index":20000,"term":1,"bytes":300926,"duration":5046101}
+{"time":"2026-12-26T11:03:21.957801815+05:30","level":"INFO","msg":"snapshot saved","index":30000,"term":1,"bytes":302334,"duration":4830346}
+{"time":"2026-12-26T11:03:40.984241385+05:30","level":"INFO","msg":"snapshot saved","index":40000,"term":1,"bytes":305150,"duration":4616548}
+{"time":"2026-12-26T11:04:00.324183608+05:30","level":"INFO","msg":"snapshot saved","index":50000,"term":1,"bytes":310782,"duration":5897509}
+{"time":"2026-12-26T11:04:14.749202871+05:30","level":"INFO","msg":"snapshot saved","index":60000,"term":1,"bytes":74942,"duration":4869912}
+{"time":"2026-12-26T11:04:23.008021377+05:30","level":"INFO","msg":"snapshot saved","index":70000,"term":1,"bytes":74942,"duration":4421260}
+{"time":"2026-12-26T11:04:32.47532729+05:30","level":"INFO","msg":"snapshot saved","index":80002,"term":1,"bytes":75646,"duration":4378019}
+{"time":"2026-12-26T11:04:41.986362917+05:30","level":"INFO","msg":"snapshot saved","index":90007,"term":1,"bytes":76350,"duration":5502945}
+{"time":"2026-12-26T11:04:50.271594159+05:30","level":"INFO","msg":"snapshot saved","index":100007,"term":1,"bytes":76350,"duration":4935415}
+{"time":"2026-12-26T11:05:04.079313509+05:30","level":"INFO","msg":"snapshot saved","index":110008,"term":1,"bytes":313598,"duration":6168541}
+{"time":"2026-12-26T11:05:17.27578552+05:30","level":"INFO","msg":"snapshot saved","index":120009,"term":1,"bytes":314302,"duration":4841006}
+{"time":"2026-12-26T11:05:33.284799255+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":1,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7001: connect: connection refused\""}
+{"time":"2026-12-26T11:05:33.384429561+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":2,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7002: connect: connection refused\""}
+{"time":"2026-12-26T11:05:33.442403152+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T11:05:33.442664922+05:30","level":"INFO","msg":"stopped"}

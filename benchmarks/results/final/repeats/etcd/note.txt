@@ -1,0 +1,1 @@
+repeats: etcd-95_5 etcd-read-only panch-read-only

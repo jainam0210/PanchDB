@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:51:20.58270628+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpoecw1dh1","node":2,"members":3,"data_dir":".data/tmpoecw1dh1/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T10:51:20.582730596+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:51:20.606185053+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":23426084}
+{"time":"2026-12-26T10:51:20.606346509+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T10:51:21.179949343+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:51:21.182090643+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:51:34.59511439+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:51:34.595379868+05:30","level":"INFO","msg":"stopped"}

@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:40:14.544253593+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpoixpnnsx","node":2,"members":3,"data_dir":".data/tmpoixpnnsx/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T10:40:14.54459644+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:40:14.567118436+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":22465266}
+{"time":"2026-12-26T10:40:14.567254737+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T10:40:15.181522197+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:40:15.184255296+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:40:28.552143748+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:40:28.552339267+05:30","level":"INFO","msg":"stopped"}

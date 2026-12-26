@@ -1,0 +1,22 @@
+{
+  "experiment": "sync",
+  "smoke": false,
+  "command": [
+    "benchmarks/run.py",
+    "sync"
+  ],
+  "environment": {
+    "system": "Linux",
+    "node": "bench-host",
+    "release": "7.0.0-48-generic",
+    "version": "#48-Ubuntu SMP PREEMPT_DYNAMIC Wed Dec  2 13:12:37 UTC 2026",
+    "machine": "x86_64",
+    "processor": ""
+  },
+  "commit": "afb34025f99ff92a403926ab01909fc1de091540",
+  "revision": "afb34025f99f",
+  "etcd": null,
+  "data_directory": ".data",
+  "data_filesystem": "ext2/ext3",
+  "limitation": "All nodes share one laptop, one SSD and no real network. The load is closed-loop: each client sends its next request only after the last reply, so during a stall few requests are made, and the latencies hide how long requests that arrive at a fixed rate would have waited. Recovery reads a warm page cache: a killed process leaves its files in memory, so the times do not include the disk reads after a reboot."
+}

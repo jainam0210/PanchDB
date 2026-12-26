@@ -1,0 +1,15 @@
+{"time":"2026-12-26T11:11:03.884494767+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpf8qu9yfz","node":3,"members":3,"data_dir":".data/tmpf8qu9yfz/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T11:11:03.88451571+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T11:11:03.904788497+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":20252628}
+{"time":"2026-12-26T11:11:03.904909794+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T11:11:04.495687378+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T11:11:04.518048564+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T11:11:04.518099047+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T11:11:04.518102684+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T11:11:04.52499249+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T11:11:04.525001549+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T11:11:04.525003899+05:30","level":"INFO","msg":"leader changed","from":0,"to":3,"term":1}
+{"time":"2026-12-26T11:11:18.076259627+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":1,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7001: connect: connection refused\""}
+{"time":"2026-12-26T11:11:18.175386824+05:30","level":"WARN","msg":"replication failed: a request to a peer got no response","peer":2,"error":"rpc error: code = Unavailable desc = connection error: desc = \"transport: Error while dialing: dial tcp 127.0.0.1:7002: connect: connection refused\""}
+{"time":"2026-12-26T11:11:18.23993945+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T11:11:18.240141316+05:30","level":"INFO","msg":"stopped"}

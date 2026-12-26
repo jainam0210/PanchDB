@@ -1,0 +1,13 @@
+{"time":"2026-12-26T11:14:03.251857549+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpmymq0it2","node":1,"members":3,"data_dir":".data/tmpmymq0it2/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T11:14:03.251943905+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T11:14:03.289939307+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":37950881}
+{"time":"2026-12-26T11:14:03.290052273+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T11:14:04.080475411+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T11:14:04.083076749+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T11:14:04.145886624+05:30","level":"WARN","msg":"fault set","peer":2,"block_outbound":false,"block_inbound":false,"drop":0,"delay_ms":0,"jitter_ms":0}
+{"time":"2026-12-26T11:14:04.150955993+05:30","level":"WARN","msg":"fault set","peer":3,"block_outbound":false,"block_inbound":false,"drop":0,"delay_ms":0,"jitter_ms":0}
+{"time":"2026-12-26T11:14:08.268646851+05:30","level":"INFO","msg":"snapshot saved","index":10008,"term":1,"bytes":267134,"duration":4359337}
+{"time":"2026-12-26T11:14:12.28972998+05:30","level":"INFO","msg":"snapshot saved","index":20020,"term":1,"bytes":267134,"duration":3220070}
+{"time":"2026-12-26T11:14:16.209642484+05:30","level":"WARN","msg":"faults cleared"}
+{"time":"2026-12-26T11:14:16.210854177+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T11:14:16.211130183+05:30","level":"INFO","msg":"stopped"}

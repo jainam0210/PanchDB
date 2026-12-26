@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:36:03.585232485+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpdair6wis","node":3,"members":3,"data_dir":".data/tmpdair6wis/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T10:36:03.585261313+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:36:03.605480665+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":20194088}
+{"time":"2026-12-26T10:36:03.605605524+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T10:36:04.34507804+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:36:04.346782628+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:36:05.914230271+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:36:05.9146575+05:30","level":"INFO","msg":"stopped"}

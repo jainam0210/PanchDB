@@ -1,0 +1,12 @@
+{
+  "before": {
+    "sum": 16362.0,
+    "count": 1052.0
+  },
+  "after": {
+    "sum": 100335.0,
+    "count": 6280.0
+  },
+  "leader": 2,
+  "group_commit_events": 64
+}

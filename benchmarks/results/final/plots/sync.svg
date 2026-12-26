@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 854 420" width="854" height="420" font-family="system-ui, sans-serif" font-size="12">
+<title>Cost of durability: sync always against never</title>
+<desc>All nodes share one laptop, one SSD and no real network. The load is closed-loop: each client sends its next request only after the last reply, so during a stall few requests are made, and the latencies hide how long requests that arrive at a fixed rate would have waited. Recovery reads a warm page cache: a killed process leaves its files in memory, so the times do not include the disk reads after a reboot.</desc>
+<rect width="100%" height="100%" fill="#ffffff"/>
+<text x="16.0" y="24.0" fill="#191919" font-size="16" text-anchor="start">Cost of durability: sync always against never</text>
+<text x="16.0" y="42.0" fill="#666666" font-size="12" text-anchor="start">successful writes per second; never is NOT durable</text>
+<line x1="64" y1="314.0" x2="824" y2="314.0" stroke="#e4e4e4"/>
+<text x="56.0" y="318.0" fill="#666666" font-size="11" text-anchor="end">0</text>
+<line x1="64" y1="256.5" x2="824" y2="256.5" stroke="#e4e4e4"/>
+<text x="56.0" y="260.5" fill="#666666" font-size="11" text-anchor="end">10,000</text>
+<line x1="64" y1="199.0" x2="824" y2="199.0" stroke="#e4e4e4"/>
+<text x="56.0" y="203.0" fill="#666666" font-size="11" text-anchor="end">20,000</text>
+<line x1="64" y1="141.5" x2="824" y2="141.5" stroke="#e4e4e4"/>
+<text x="56.0" y="145.5" fill="#666666" font-size="11" text-anchor="end">30,000</text>
+<line x1="64" y1="84.0" x2="824" y2="84.0" stroke="#e4e4e4"/>
+<text x="56.0" y="88.0" fill="#666666" font-size="11" text-anchor="end">40,000</text>
+<text x="254.0" y="332.0" fill="#666666" font-size="11" text-anchor="middle">always (durable)</text>
+<text x="634.0" y="332.0" fill="#666666" font-size="11" text-anchor="middle">never (NOT durable)</text>
+<path d="M237.0,314 V302.8 q0,-3 3,-3 H268.0 q3,0 3,3 V314 Z" fill="#257de0"/>
+<text x="254.0" y="294.7" fill="#191919" font-size="10" text-anchor="middle">2,471</text>
+<line x1="254.0" y1="300.1" x2="254.0" y2="299.7" stroke="#191919" stroke-width="1.5"/>
+<path d="M617.0,314 V161.7 q0,-3 3,-3 H648.0 q3,0 3,3 V314 Z" fill="#257de0"/>
+<text x="634.0" y="150.0" fill="#191919" font-size="10" text-anchor="middle">27,013</text>
+<line x1="634.0" y1="161.9" x2="634.0" y2="155.0" stroke="#191919" stroke-width="1.5"/>
+<text x="16.0" y="406.0" fill="#666666" font-size="11" text-anchor="start">commit afb3402 · median, whiskers min to max of the trials · loopback, one laptop, one SSD, closed loop</text>
+</svg>

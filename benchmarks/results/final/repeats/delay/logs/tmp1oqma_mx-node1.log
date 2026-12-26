@@ -1,0 +1,12 @@
+{"time":"2026-12-26T11:14:29.844123542+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp1oqma_mx","node":1,"members":3,"data_dir":".data/tmp1oqma_mx/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T11:14:29.844189123+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T11:14:29.872937118+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":28705198}
+{"time":"2026-12-26T11:14:29.873057766+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T11:14:30.60858883+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T11:14:30.610780294+05:30","level":"INFO","msg":"leader changed","from":0,"to":3,"term":1}
+{"time":"2026-12-26T11:14:30.625644271+05:30","level":"WARN","msg":"fault set","peer":2,"block_outbound":false,"block_inbound":false,"drop":0,"delay_ms":5,"jitter_ms":0}
+{"time":"2026-12-26T11:14:30.630191874+05:30","level":"WARN","msg":"fault set","peer":3,"block_outbound":false,"block_inbound":false,"drop":0,"delay_ms":5,"jitter_ms":0}
+{"time":"2026-12-26T11:14:42.677030893+05:30","level":"INFO","msg":"snapshot saved","index":10007,"term":1,"bytes":267134,"duration":2489410}
+{"time":"2026-12-26T11:14:42.735515257+05:30","level":"WARN","msg":"faults cleared"}
+{"time":"2026-12-26T11:14:42.736862945+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T11:14:42.737120821+05:30","level":"INFO","msg":"stopped"}

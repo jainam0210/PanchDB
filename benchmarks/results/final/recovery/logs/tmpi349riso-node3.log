@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:36:24.967185251+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpi349riso","node":3,"members":3,"data_dir":".data/tmpi349riso/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T10:36:24.967215806+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:36:24.992065829+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":24826511}
+{"time":"2026-12-26T10:36:24.992347895+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T10:36:25.614309599+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:36:25.616627915+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:36:33.683002322+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:36:33.683427062+05:30","level":"INFO","msg":"stopped"}

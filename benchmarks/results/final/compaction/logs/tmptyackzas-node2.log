@@ -1,0 +1,9 @@
+{"time":"2026-12-26T10:38:31.252063853+05:30","level":"INFO","msg":"starting","cluster":"bench-tmptyackzas","node":2,"members":3,"data_dir":".data/tmptyackzas/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T10:38:31.25211403+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:38:31.275781516+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":23633148}
+{"time":"2026-12-26T10:38:31.275925394+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T10:38:32.064940998+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:38:32.066787286+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T10:38:39.645590454+05:30","level":"INFO","msg":"snapshot saved","index":16401,"term":1,"bytes":1053566,"duration":4931988}
+{"time":"2026-12-26T10:38:39.866528116+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:38:39.866746698+05:30","level":"INFO","msg":"stopped"}

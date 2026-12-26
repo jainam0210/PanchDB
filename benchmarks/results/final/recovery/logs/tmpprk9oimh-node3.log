@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:36:36.062240981+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpprk9oimh","node":3,"members":3,"data_dir":".data/tmpprk9oimh/node3","peer_address":"127.0.0.1:7003","client_address":"127.0.0.1:8003","sync":"always"}
+{"time":"2026-12-26T10:36:36.062282085+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:36:36.083265672+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":20943588}
+{"time":"2026-12-26T10:36:36.083501079+05:30","level":"INFO","msg":"serving","node":3,"metrics_address":"127.0.0.1:9003"}
+{"time":"2026-12-26T10:36:36.603801794+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:36:36.606091093+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:36:38.119187125+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:36:38.119540434+05:30","level":"INFO","msg":"stopped"}

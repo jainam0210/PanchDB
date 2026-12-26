@@ -1,0 +1,16 @@
+{"time":"2026-12-26T09:36:50.581967868+05:30","level":"INFO","msg":"starting","cluster":"bench-tmp4reobeta","node":1,"members":3,"data_dir":".data/tmp4reobeta/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T09:36:50.582003952+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:36:50.607159861+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":25130166}
+{"time":"2026-12-26T09:36:50.607250693+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T09:36:51.207646746+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T09:36:51.215291677+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:36:51.215339653+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T09:36:51.215343607+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T09:36:51.222220997+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"leader","term":1}
+{"time":"2026-12-26T09:36:51.222237613+05:30","level":"INFO","msg":"election won","term":1}
+{"time":"2026-12-26T09:36:51.222241298+05:30","level":"INFO","msg":"leader changed","from":0,"to":1,"term":1}
+{"time":"2026-12-26T09:36:56.338521736+05:30","level":"INFO","msg":"snapshot saved","index":10001,"term":1,"bytes":267134,"duration":4547758}
+{"time":"2026-12-26T09:37:00.416456915+05:30","level":"INFO","msg":"snapshot saved","index":20003,"term":1,"bytes":267134,"duration":4799686}
+{"time":"2026-12-26T09:37:04.386130873+05:30","level":"INFO","msg":"snapshot saved","index":30003,"term":1,"bytes":267134,"duration":5137142}
+{"time":"2026-12-26T09:37:04.482560516+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:37:04.482884978+05:30","level":"INFO","msg":"stopped"}

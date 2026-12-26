@@ -1,0 +1,18 @@
+{"time":"2026-12-26T09:43:51.431508904+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpzb8yuica","node":2,"members":3,"data_dir":".data/tmpzb8yuica/node2","peer_address":"127.0.0.1:7002","client_address":"127.0.0.1:8002","sync":"always"}
+{"time":"2026-12-26T09:43:51.431551097+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T09:43:51.589160277+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":157569091}
+{"time":"2026-12-26T09:43:51.589439635+05:30","level":"INFO","msg":"serving","node":2,"metrics_address":"127.0.0.1:9002"}
+{"time":"2026-12-26T09:43:52.16954194+05:30","level":"INFO","msg":"role changed","from":"follower","to":"pre_candidate","term":0}
+{"time":"2026-12-26T09:43:52.234130448+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T09:43:52.234154457+05:30","level":"INFO","msg":"election started","term":1}
+{"time":"2026-12-26T09:43:52.234158549+05:30","level":"INFO","msg":"role changed","from":"pre_candidate","to":"candidate","term":1}
+{"time":"2026-12-26T09:43:52.23791221+05:30","level":"INFO","msg":"election lost","term":1}
+{"time":"2026-12-26T09:43:52.237928954+05:30","level":"INFO","msg":"role changed","from":"candidate","to":"follower","term":1}
+{"time":"2026-12-26T09:43:52.237933324+05:30","level":"INFO","msg":"leader changed","from":0,"to":3,"term":1}
+{"time":"2026-12-26T09:43:59.266428624+05:30","level":"INFO","msg":"snapshot saved","index":10056,"term":1,"bytes":269246,"duration":4325437}
+{"time":"2026-12-26T09:44:00.469354835+05:30","level":"INFO","msg":"snapshot saved","index":20081,"term":1,"bytes":269246,"duration":4193043}
+{"time":"2026-12-26T09:44:01.725092147+05:30","level":"INFO","msg":"snapshot saved","index":30140,"term":1,"bytes":269246,"duration":4539809}
+{"time":"2026-12-26T09:44:02.893345218+05:30","level":"INFO","msg":"snapshot saved","index":40156,"term":1,"bytes":269246,"duration":4313570}
+{"time":"2026-12-26T09:44:04.080532825+05:30","level":"INFO","msg":"snapshot saved","index":50205,"term":1,"bytes":269246,"duration":3351745}
+{"time":"2026-12-26T09:44:04.506633661+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T09:44:04.506979365+05:30","level":"INFO","msg":"stopped"}

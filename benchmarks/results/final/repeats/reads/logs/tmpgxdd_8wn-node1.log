@@ -1,0 +1,8 @@
+{"time":"2026-12-26T10:52:17.697119835+05:30","level":"INFO","msg":"starting","cluster":"bench-tmpgxdd_8wn","node":1,"members":3,"data_dir":".data/tmpgxdd_8wn/node1","peer_address":"127.0.0.1:7001","client_address":"127.0.0.1:8001","sync":"always"}
+{"time":"2026-12-26T10:52:17.69717117+05:30","level":"WARN","msg":"fault injection is enabled: any client can cut this node off from its peers"}
+{"time":"2026-12-26T10:52:17.721225549+05:30","level":"INFO","msg":"recovered","new":true,"term":0,"snapshot_index":0,"last_index":0,"entries":0,"segments":1,"duration":24008885}
+{"time":"2026-12-26T10:52:17.721409826+05:30","level":"INFO","msg":"serving","node":1,"metrics_address":"127.0.0.1:9001"}
+{"time":"2026-12-26T10:52:18.324376172+05:30","level":"INFO","msg":"term changed","from":0,"to":1}
+{"time":"2026-12-26T10:52:18.325709723+05:30","level":"INFO","msg":"leader changed","from":0,"to":2,"term":1}
+{"time":"2026-12-26T10:52:31.610875508+05:30","level":"INFO","msg":"stopping"}
+{"time":"2026-12-26T10:52:31.611097489+05:30","level":"INFO","msg":"stopped"}
