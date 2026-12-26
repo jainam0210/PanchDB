@@ -2,7 +2,7 @@
 
 Use a disposable cluster on a trusted machine. The demo configs enable unauthenticated fault injection. Client, admin and peer RPCs have no TLS or authentication. The monitor permits anonymous viewing. Keep host publishing on loopback. Stop one topology before starting another because they share ports.
 
-From the checkout, use Go from go.mod, Make and Python 3.10 or newer. Compose requires Docker with the Compose plugin. Native lifecycle management uses Linux process start times in /proc. For native monitoring install prometheus and grafana on PATH, using the versions in compose.yaml. Set GRAFANA_HOME to the Grafana installation directory if it differs from /usr/share/grafana.
+From the checkout, use Go from go.mod, Make and Python 3.10 or newer. Compose requires Docker with the Compose plugin. Native lifecycle management uses Linux process start times in /proc. For native monitoring install prometheus and grafana on PATH, using the versions in compose.yaml. Set GRAFANA_HOME to the Grafana installation directory if it differs from /usr/share/grafana. Grafana can take about 15 seconds to stop if it was started only moments before. If `make down` then gives up waiting for it, run `make down` again.
 
 | Action | Native | Compose |
 |---|---|---|

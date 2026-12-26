@@ -1,6 +1,192 @@
 # Architecture
 
-This file describes the Raft core, the runtime around it, the peer transport, the client services and the client library. Later steps add the other sections.
+This file describes how PanchDB is built: its parts, how a request passes through them, and which test guards which rule. It assumes that you know what Raft is. If you do not, start with the [learning guide](LEARNING_GUIDE.md). What the system promises is in [CONSISTENCY_AND_FAILURE_MODEL.md](CONSISTENCY_AND_FAILURE_MODEL.md), and the reasons for the choices are in [DESIGN_DECISIONS.md](DESIGN_DECISIONS.md).
+
+Contents: [Components](#components) · [Five sequences](#five-sequences) · [Raft core](#raft-core) · [Runtime](#runtime) · [Storage](#storage) · [Recovery](#recovery) · [Peer transport](#peer-transport) · [Client services and library](#client-services-and-library) · [Metrics](#metrics) · [Deployment](#deployment) · [Tests with real processes](#tests-with-real-processes)
+
+## Components
+
+A cluster has three or five nodes. Each node is one `panchd` process with its own data directory. All nodes run the same code, and one of them is the leader.
+
+```mermaid
+flowchart LR
+    CLI["panchctl<br/>pkg/client"] -->|gRPC| SRV
+    subgraph node["one panchd process"]
+        SRV["internal/server<br/>checks requests"] --> LOOP
+        LOOP["internal/node<br/>event loop and driver"] --> CORE["internal/raft<br/>decides, no I/O"]
+        CORE --> LOOP
+        LOOP --> WAL["internal/wal<br/>log, term and vote"]
+        LOOP --> APP["applier"]
+        APP --> KV["internal/kv<br/>the map and sessions"]
+        APP --> SNAP["internal/snapshot"]
+        LOOP <--> TR["internal/transport"]
+    end
+    WAL --> DISK[("data directory")]
+    SNAP --> DISK
+    TR <-->|gRPC| PEERS["the other nodes"]
+```
+
+| Package | Job | Start reading at |
+|---|---|---|
+| [internal/raft](../internal/raft) | decides everything about elections, replication, commitment and reads | [`Core.Step`](../internal/raft/core.go) |
+| [internal/node](../internal/node) | carries out the decisions in the right order, and runs the goroutines | [`Driver.Process`](../internal/node/driver.go), [`runLoop`](../internal/node/loop.go) |
+| [internal/wal](../internal/wal) | the log on disk, and the file with term and vote | [`logStore.Append`](../internal/wal/log.go), [`recoverLog`](../internal/wal/recovery.go) |
+| [internal/snapshot](../internal/snapshot) | files with the whole state | [`store.Save`](../internal/snapshot/store.go) |
+| [internal/kv](../internal/kv) | keys, values, sessions, and what each command does | [`machine.Apply`](../internal/kv/state.go) |
+| [internal/transport](../internal/transport) | messages between nodes, and injected faults | [`GRPC.Send`](../internal/transport/grpc.go) |
+| [internal/server](../internal/server) | the services for clients and administration | [`Server.write`](../internal/server/kv.go), [`Server.prepareRead`](../internal/server/kv.go) |
+| [internal/vfs](../internal/vfs) | the filesystem interface, with a real version and one that simulates a power loss | [vfs.go](../internal/vfs/vfs.go) |
+| [internal/config](../internal/config), [internal/metrics](../internal/metrics) | the configuration file; Prometheus metrics | [`Default`](../internal/config/config.go) |
+| [pkg/client](../pkg/client) | the Go client: finds the leader, retries, reports the outcome | [`write`](../pkg/client/client.go) |
+
+The split has one purpose. The part that is hard to get right, `internal/raft`, has no goroutines, clock, disk or network. It gets events and returns effects. So a test can put it into any situation, and a simulator can repeat a run exactly.
+
+## Five sequences
+
+### A write
+
+The leader syncs first, then a follower. With three nodes, the leader and one follower are a majority.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Server (leader)
+    participant L as Loop, driver, core (leader)
+    participant D as Log (leader)
+    participant F as Follower
+    participant A as Applier (leader)
+    C->>S: Put(key, value, session, sequence)
+    S->>S: check limits, encode the command
+    S->>L: Propose
+    Note over L: everything that waits becomes one batch
+    L->>D: Append entry 7, term 2, then fsync
+    D-->>L: synced
+    Note over L: Persisted(7): the leader counts itself
+    L->>F: AppendEntries(prev 6, entry 7)
+    F->>F: check, append, fsync
+    F-->>L: success through 7
+    Note over L: a majority holds 7: commit
+    L->>A: entry 7
+    A->>A: apply to the map
+    A-->>S: result
+    S-->>C: OK
+    L->>F: the next message carries commit index 7
+    F->>F: apply entry 7
+```
+
+The code: [`Server.write`](../internal/server/kv.go), [`Node.Propose`](../internal/node/node.go), [`loop.gather`](../internal/node/loop.go), [`Core.onPropose`](../internal/raft/replication.go), [`logStore.Append`](../internal/wal/log.go), [`Core.onPersisted`](../internal/raft/replication.go), [`Core.onAppendRequest`](../internal/raft/replication.go), [`Core.advanceCommit`](../internal/raft/replication.go), [`Applier.Apply`](../internal/node/applier.go), [`waiters.applied`](../internal/node/waiters.go).
+
+### A linearizable read
+
+A read writes nothing. But the leader must know that it still leads, and that it has applied everything that was confirmed before the read.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Server (leader)
+    participant L as Loop and core (leader)
+    participant F as Follower
+    participant A as Applier (leader)
+    C->>S: Get(key)
+    S->>L: Barrier
+    Note over L: has an entry of this term committed? If not, wait
+    Note over L: read index = commit index, 7. Next round, 12
+    L->>F: heartbeat, round 12
+    F-->>L: answer, round 12
+    Note over L: a majority recognised this leader after the read arrived
+    L-->>S: confirmed at index 7
+    S->>A: wait until index 7 is applied
+    A-->>S: applied
+    S->>S: read the map
+    S-->>C: value
+```
+
+The code: [`Server.prepareRead`](../internal/server/kv.go), [`Node.Barrier`](../internal/node/node.go), [`Core.onRead`](../internal/raft/read.go), [`Core.queueRead`](../internal/raft/read.go), [`Core.confirmedRound`](../internal/raft/read.go), [`appliedIndex.wait`](../internal/node/waiters.go).
+
+### Failover
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as Node 1 (leader, term 1)
+    participant B as Node 2
+    participant N as Node 3
+    A->>B: heartbeats
+    A->>N: heartbeats
+    Note over A: crashes
+    C->>A: Put
+    Note over C: no answer, tries the other nodes
+    Note over N: 500 to 1000 ms without a leader
+    N->>B: PreVote for term 2, last entry (7, term 1)
+    B-->>N: yes, I hear no leader either
+    Note over N: term 2, votes for itself, syncs both
+    N->>B: RequestVote for term 2
+    B->>B: sync the vote
+    B-->>N: granted
+    Note over N: leader of term 2
+    N->>B: heartbeat, then an empty entry of term 2
+    B-->>N: success
+    Note over N: committed: the entries of term 1 are committed with it
+    C->>N: Put, same session and sequence
+    N-->>C: OK
+    Note over A: returns as a follower and gets what it missed
+```
+
+The code: [`Core.tick`](../internal/raft/election.go), [`Core.startPreVote`](../internal/raft/election.go), [`Core.startElection`](../internal/raft/election.go), [`Core.onVoteRequest`](../internal/raft/election.go), [`Core.becomeLeader`](../internal/raft/election.go), and the client's [`try`](../pkg/client/client.go).
+
+### Recovery
+
+```mermaid
+sequenceDiagram
+    participant M as panchd
+    participant O as OpenStorage
+    participant D as Data directory
+    participant K as State machine
+    participant R as Core
+    M->>O: open
+    O->>D: take the lock, check IDENTITY
+    O->>D: read meta (term and vote)
+    O->>D: read and verify the newest snapshot
+    O->>D: scan the log, check every frame
+    alt the last frame is incomplete
+        O->>D: move its bytes to quarantine/
+    else a frame before a valid one is damaged
+        O-->>M: refuse to start, change nothing
+    end
+    O->>D: write IDENTITY, meta, snapshot and last segment again, to new files
+    O-->>M: storage
+    M->>K: load the snapshot
+    M->>R: New(term, vote, snapshot position, log)
+    Note over R: follower, commit index = snapshot index
+    Note over K: later entries are applied when a leader says that they are committed
+```
+
+The code: [`OpenStorage`](../internal/node/storage.go), [`recoverLog`](../internal/wal/recovery.go), [`invalidTail`](../internal/wal/recovery.go), [`logStore.renew`](../internal/wal/recovery.go), [`openStore`](../internal/snapshot/store.go), [`Node.restore`](../internal/node/node.go).
+
+### Snapshot installation
+
+A leader deletes old entries once a snapshot covers them. A follower that needs one of them gets the snapshot.
+
+```mermaid
+sequenceDiagram
+    participant L as Leader core
+    participant T as Transport (leader)
+    participant U as Transport (follower)
+    participant W as Loop and driver (follower)
+    participant P as Applier (follower)
+    Note over L: the follower needs entry 14, the log starts at 9003
+    L->>T: SnapshotRequest(index 10002, term 3)
+    T->>U: chunks of 256 KiB
+    U->>U: write to a staged file, fsync, verify
+    U->>W: request that names the staged file
+    W->>W: rename it, sync the directory: now it is current
+    W->>W: start a new log after 10002, delete the old one
+    W->>P: load the snapshot
+    W-->>L: success through 10002
+    L->>T: AppendEntries from 10003
+```
+
+The code: [`Core.sendSnapshot`](../internal/raft/snapshot.go), [`peer.sendSnapshot`](../internal/transport/peer.go), [`GRPC.receive`](../internal/transport/serve.go), [`Core.onSnapshotRequest`](../internal/raft/snapshot.go), [`batch.install`](../internal/node/driver.go), [`store.Install`](../internal/snapshot/staging.go), [`logStore.Reset`](../internal/wal/log.go), [`Applier.restore`](../internal/node/applier.go).
 
 ## Raft core
 
@@ -119,6 +305,23 @@ Differences from the figure, all required by SPEC section 5: a timeout starts a 
 | Compaction frees the log that was read at the start | `TestStartupLogIsReleased` (node) |
 | A snapshot above the incoming limit is reported | `TestSnapshotAboveTheIncomingLimit` (node) |
 
+## Storage
+
+Everything durable is in one directory. SPEC section 6 has the full format.
+
+| File | Content | How it changes |
+|---|---|---|
+| `IDENTITY` | cluster, node, format version | written at the start |
+| `meta` | term and vote, 24 bytes | replaced as a whole: new file, fsync, rename, fsync of the directory ([`disk.replace`](../internal/wal/meta.go)) |
+| `wal/<sequence>-<first index>.seg` | log entries in frames, one frame for each fsync | only appended to, up to 16 MiB; a conflict cuts the end off |
+| `snap/<index>-<term>.snap` | all keys, values and sessions at one index | written once, verified, then renamed |
+| `quarantine/` | incomplete ends of the log | for a person to look at |
+| `LOCK` | nothing | held while the process runs |
+
+The Raft log is the only write-ahead log. The map is in memory and is rebuilt from the snapshot and the log. Each frame has two checksums, one for the header and one for the payload ([`encodeFrame`](../internal/wal/format.go)).
+
+After 10,000 applied entries or 64 MiB, a node saves a snapshot and drops the entries behind it, except for the last 1,000 ([`onSnapshotTaken`](../internal/raft/snapshot.go)). Whole segments are deleted, so the log on disk can start earlier than the log in memory.
+
 ## Recovery
 
 `node.OpenStorage` recovers a data directory, in production and in the simulator. It trusts nothing that it finds to be durable: a failed sync leaves data that can be read but is never written. So it writes the identity, the metadata, the newest snapshot and the last segment again, each to a new file that replaces the old one.
@@ -164,7 +367,7 @@ A write that is retried within a live session takes effect at most once.
 
 ## Metrics
 
-`internal/node` measures through the interface `node.Metrics` and does not know Prometheus. `metrics.Node` implements it, and `cmd/panchd` serves the registry at `/metrics` on `metrics_listen`. The names, and what is easy to misread about them, are in `deployments/README.md`.
+`internal/node` measures through the interface `node.Metrics` and does not know Prometheus. `metrics.Node` implements it, and `cmd/panchd` serves the registry at `/metrics` on `metrics_listen`. Prometheus reads it once per second, and Grafana shows one dashboard for the cluster. The names, and what is easy to misread about them, are in [deployments/README.md](../deployments/README.md).
 
 | Property | Test |
 |---|---|
@@ -174,12 +377,26 @@ A write that is retried within a live session takes effect at most once.
 | No label takes a value from outside | `TestNamesAndLabels` (metrics) |
 | A torn tail of 0 bytes is counted | `TestEmptyTornTailIsReported` (node) |
 
+## Deployment
+
+There are two ways to run a cluster on one machine. Both give the same ports: for node i, clients use `800i` and metrics are at `900i`.
+
+| | Native | Compose |
+|---|---|---|
+| Start | `make up` | `make up MODE=compose` |
+| Processes | started by [cluster.py](../scripts/cluster.py) | one container for each node, from [compose.yaml](../compose.yaml) |
+| Data | `.data/native-3/node1` and so on | one volume for each node |
+| First start | `--init` once; a missing directory is refused later | `--init-if-empty`, for disposable data only ([why](CONSISTENCY_AND_FAILURE_MODEL.md#--init-if-empty-hides-a-lost-disk)) |
+| Monitoring | needs `prometheus` and `grafana` on the machine | comes with the images |
+
+The image is built from scratch and holds only the binaries. The process runs as a user without rights ([Dockerfile](../Dockerfile)). The topology files are generated by [topology.py](../scripts/topology.py), so three and five nodes cannot drift apart. All published ports are bound to 127.0.0.1.
+
 ## Tests with real processes
 
 `make e2e` builds `panchd` and `panchctl` and runs `tests/integration`: restarts and failover under load, an isolated leader that is frozen while it is replaced, a follower that needs a snapshot, a lost reply, linearizability under random faults, and the memory budget. The raw measurement behind the memory limit is in `tests/integration/results/memory.txt`.
 
 `make soak` runs `TestSoak` for `BUDGET` (default 30 minutes): mixed load with kills, restarts, freezes, partitions, lossy links and frequent snapshots. The history is checked in windows of a second or two. Each window uses keys that nobody has written before, so it can be checked alone. An inconclusive window fails the run. At the end every node takes a snapshot at the same index, and the files must be equal byte by byte, which covers values, sessions and stored results. Then all nodes are killed, restarted and compared again. Node 1 is never restarted, so a leak would show in its memory and goroutines, which are recorded every 10 seconds in `tests/integration/results/soak.csv`.
 
-In the recorded run, the memory of node 1 rises and falls with the retained log, which the node keeps in memory until a snapshot lets it compact. It does not follow the time: the correlation of the heap is 0.83 with the log size and 0.07 with the time, after the first minute. The number of goroutines stays level. The number of keys grows during the run, because every window writes new ones. The run cannot exclude a leak so slow that 30 minutes do not show it.
+In the recorded run, the memory of node 1 rises and falls with the retained log, which the node keeps in memory until a snapshot lets it compact. It does not follow the time: over the 180 samples of node 1 in `soak.csv`, the correlation of the heap is 0.83 with the log size and 0.00 with the time. The number of goroutines stays level. The number of keys grows during the run, because every window writes new ones. The run cannot exclude a leak so slow that 30 minutes do not show it.
 
 These tests use `kill -9`, which does not test a power loss: the page cache survives it. Only the simulator drops data that was not synced. The random runs are not a schedule that replays exactly. A seed fixes the calls and faults, not how the processes interleave.

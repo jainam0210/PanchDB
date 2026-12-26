@@ -2,6 +2,25 @@
 
 Phase 0 choices are binding. Agents add later decisions below them, with the same columns. To change a Phase 0 choice, stop and ask the owner.
 
+## Find a decision by topic
+
+| Topic | The short answer | Decisions |
+|---|---|---|
+| Language | Go: race detector, fuzzing and benchmarks are built in | D1 |
+| Consensus | Raft with PreVote, CheckQuorum and ReadIndex, written for this project | D2, D11, D13, D41 to D48 |
+| Fixed membership | Changes of membership add risk and do not help the goal | D2; the consequence is in [the failure model](CONSISTENCY_AND_FAILURE_MODEL.md#never-restart-a-wiped-node) |
+| Concurrency | One goroutine owns a pure core. A driver carries out its effects, and the simulator uses the same driver | D3, D4, D27, D66 to D68, D114 |
+| RPC between nodes and to clients | gRPC with bounded queues, sizes and deadlines | D16, D17, D26, D70 to D73, D128 to D135 |
+| Storage | One log with a checksummed frame for each fsync. Term and vote in a file of their own | D5 to D7, D28, D31, D33, D34, D117 to D119 |
+| Errors of the disk, recovery | Stop, never retry, trust nothing that was found, refuse on damage | D8, D9, D49 to D51, D115, D116, D120 to D122 |
+| Strong reads | ReadIndex, no clocks | D10, D44, D125 |
+| Client retries | Sessions with sequence numbers in the replicated state. Three outcomes of a write | D30, D39, D75, D76, D131 |
+| Snapshots | Streamed, verified before use, with a tail of the log kept | D24, D25, D36, D37, D69, D124 |
+| Verification | Simulator, Porcupine, mutations, soak | D18, D52 to D64, D78, D79, D100, D126, D127 |
+| Performance | Group commit; the leader syncs before it sends | D13, D41, D68, D99 |
+| Benchmarks | Rules fixed before the run, all raw files kept | D84 to D91, D98, D136 to D141 |
+| Operation, metrics, dashboard | One scheme of ports, Prometheus and Grafana | D19, D80 to D83, D95 to D97, D104 to D113 |
+
 ## Phase 0
 
 | ID | Decision | Alternatives considered | Why |
@@ -42,10 +61,10 @@ Phase 0 choices are binding. Agents add later decisions below them, with the sam
 | D29 | 2026-12-24 | A scan reply holds at most 2 MiB of keys plus values, but at least one matching pair; `more` and the exclusive `start_after` continue it | Item limit only; streaming | 1,000 values of 1 MiB would be about 1 GB, above the 4 MiB that gRPC clients accept by default |
 | D30 | 2026-12-24 | A CAS mismatch reports absent, returned or omitted (longer than 4 KiB), decided at apply time and stored in the session | Return the full value; look at the key again on a retry | 10,000 sessions could each hold 1 MiB; a second look would give a retry a different reply |
 | D31 | 2026-12-24 | A last segment with an invalid header is quarantined only if it holds no valid frame anywhere; header and directory are synced before the first frame | Refuse always; quarantine always | A crash during creation is normal, but a valid frame proves that the header was synced |
-| D32 | 2026-12-24 | Until the simulator exists, `make check` prints that it is not included, and `make sim` fails | A `sim` target that passes with no tests | An empty pass would look like evidence |
+| D32 | 2026-12-24 | (No longer needed: the simulator is part of `make check`.) Until the simulator exists, `make check` prints that it is not included, and `make sim` fails | A `sim` target that passes with no tests | An empty pass would look like evidence |
 | D33 | 2026-12-24 | Little-endian versioned records with CRC32C, fixed-width decimal filenames, 16 MiB frame payload maximum | Native encoding or unbounded frames | Stable byte order, sortable names and bounded decoder allocations. |
 | D34 | 2026-12-24 | Truncate at frame boundaries, atomically replace a segment for a cut inside a frame, syncing the retained frames individually | In-place frame edits | Never risk a committed prefix on a torn rewrite. |
-| D35 | 2026-12-24 | Sync recovered names and surviving log tail before reuse | Trust the page cache on restart | A process crash may have left visible operations without their final sync. |
+| D35 | 2026-12-24 | (**Replaced by D116.**) Sync recovered names and surviving log tail before reuse | Trust the page cache on restart | A process crash may have left visible operations without their final sync. |
 | D36 | 2026-12-24 | Versioned header and trailing CRC32C over header plus streamed opaque body, default incoming size cap 1 GiB when MaxBytes is zero | Buffer the file or accept unbounded transfers | Keep stream memory bounded and support zero-value options. |
 | D37 | 2026-12-24 | Unique temporary names per run, recheck position under publication lock after encoding | Hold lock through encoding | Installation can overtake a slow worker without regressing Latest. |
 | D38 | 2026-12-24 | Versioned binary commands and streamed image records with fixed-width lengths, checked against format capacity | Apply leader request limits on decode | Restore stays independent of per-node limits. Encoded commands fit one WAL entry. |
@@ -71,7 +90,7 @@ Phase 0 choices are binding. Agents add later decisions below them, with the sam
 | D58 | 2026-12-24 | `go test` runs 200 fault seeds, `make sim` 1,000, and `make sim-long` up to a time limit | The same number everywhere | `make check` also runs the suite under the race detector, which is much slower |
 | D59 | 2026-12-24 | The mutation runner runs the named detector alone, then the random schedule alone. A miss of the random schedule is reported but does not fail the run | Run the whole suite and look for the detector among the failures | A panic in an earlier test would end the run before the detector; some rules have several guards that random runs do not get past |
 | D60 | 2026-12-24 | The catalogue also has two variants of mutation 14, for snapshots and for new segments, and mutation 17: the leader ignores the echoed request term (D48) | Only the 16 of SPEC section 14 | They break different calls, and each needs its own detector |
-| D61 | 2026-12-24 | Mutation 16 is modelled in the applier, which compares against the state before the batch | Wait for the code that proposes client requests | That code does not exist before step 3A. The mutation has to be repeated there |
+| D61 | 2026-12-24 | (Repeated as mutation 16a, see D79.) Mutation 16 is modelled in the applier, which compares against the state before the batch | Wait for the code that proposes client requests | That code does not exist before step 3A. The mutation has to be repeated there |
 | D62 | 2026-12-24 | The simulator counts an entry of term T as committed once a majority have each held it durably while their own term was T. This is kept as history, so later crashes, terms and truncations do not matter | Count the copies that exist now and compare with a node that leads term T (the first version) | An entry of an old term can be on a majority and still be overwritten, if a later leader spread it (Figure 8 and section 5.4.2 of the paper). The first version called such an entry committed at seed 70017. It also needed the leader of term T to be up, which hid losses after its crash. Given up: a node that stores an entry and changes its term within one driver batch is seen only afterwards, so that copy does not count |
 | D63 | 2026-12-24 | A second fault profile, storm, gets half of the seeds: messages that outlive an election, leaders cut off with a slow clock, and one node that often leads again | One profile with more of everything | With frequent crashes and short delays, a reply to an earlier term almost never reached a node that led again, and seeds could not find mutation 17 |
 | D64 | 2026-12-24 | The simulator also checks that `nextIndex` stays above `matchIndex` | Safety checks only | A violation only resends entries, so nothing else would notice mutation 11 |
@@ -152,3 +171,7 @@ Phase 0 choices are binding. Agents add later decisions below them, with the sam
 | D139 | 2026-12-26 | The rules for repeats were fixed before the first run. A repeat replaces a throttled first pass even if it is worse. If trials only differ widely, or the repeat is throttled too, all six count | Choose for each point after looking at it; repeat until the spread is small | Choosing after the result favours good numbers. Both passes stay in the raw files |
 | D140 | 2026-12-26 | Election times come from the logs of the nodes, next to the times that the harness polls | Only the polled times; a finer poll | The harness polls every 100 ms, which is longer than the election itself |
 | D141 | 2026-12-26 | All raw files of the final run are in the repository, about 31 MB, with paths and the computer's name replaced | Only the tables; an external archive | Every published number must trace to a raw file |
+| D142 | 2026-12-26 | Documents name the commit IDs from after the rewrite of the history. Raw files keep the old ones, and the plots show both. [docs/history](history/README.md#commit-ids-in-raw-files) has the table | Replace the IDs in the raw files | Raw files are evidence and are not edited. Every reader can still find the commit |
+| D143 | 2026-12-26 | ISSUES.md, REVIEW.md and REVIEW-2.md are kept in `docs/history/`, unchanged except for status lines, links and IDs | Delete them; keep them at the top level | They show how the project was checked, but they describe old code |
+| D144 | 2026-12-26 | No Go file changes in the documentation step, not even a comment | Tidy comments on the way | The source hash in the recorded soak and long simulation still names the code that is released |
+| D145 | 2026-12-26 | Documents link to files and name functions, without line numbers | Links to lines | Line numbers are wrong after the next change. A name can be searched for |
