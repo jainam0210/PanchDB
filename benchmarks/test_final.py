@@ -61,6 +61,11 @@ class Report(unittest.TestCase):
         self.assertEqual([s["t"] for s in report.window(samples, 3, 5)], [2, 3, 4, 5, 6])
         self.assertEqual(report.window(samples, 20, 30), [])
 
+    def test_label_names_the_new_and_the_old_commit(self):
+        self.assertEqual(report.commit_label("0123456789"), "commit 0123456")
+        for old, new in report.REWRITTEN.items():
+            self.assertEqual(report.commit_label(old), f"commit {new[:7]} ({old[:7]} in the raw files)")
+
     def test_cell_shows_median_and_range(self):
         self.assertEqual(report.cell([3.14159, 1000, 0.01234]), "3.14 (0.0123 to 1,000)")
         self.assertEqual(report.cell([None]), "n/a")

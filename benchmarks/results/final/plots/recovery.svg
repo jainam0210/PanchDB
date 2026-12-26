@@ -40,5 +40,6 @@
 <path d="M698.3,314 V238.5 q0,-3 3,-3 H729.3 q3,0 3,3 V314 Z" fill="#f47230"/>
 <text x="715.3" y="219.6" fill="#191919" font-size="10" text-anchor="middle">27.3</text>
 <line x1="715.3" y1="242.8" x2="715.3" y2="224.6" stroke="#191919" stroke-width="1.5"/>
-<text x="16.0" y="406.0" fill="#666666" font-size="11" text-anchor="start">commit afb3402 · median, whiskers min to max of the trials · loopback, one laptop, one SSD, closed loop</text>
+<text x="16.0" y="406.0" fill="#666666" font-size="11" text-anchor="start">loopback, one laptop, one SSD, closed loop</text>
+<text x="16.0" y="392.0" fill="#666666" font-size="11" text-anchor="start">commit 7df4644 (afb3402 in the raw files) · median, whiskers min to max of the trials</text>
 </svg>

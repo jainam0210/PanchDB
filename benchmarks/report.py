@@ -182,11 +182,23 @@ MARKS = ("† the trials shown differ by more than 20% of their median. "
          "¶ measured again, because the trials differed by more than 20%; all six are included.")
 
 
+# The history was rewritten once to remove a private planning file. The raw files
+# keep the ID that the commit had when they were made.
+REWRITTEN = {"afb34025f99ff92a403926ab01909fc1de091540":
+             "7df4644f07eae43d68356f779a1956fa207761c8"}
+
+
+def commit_label(commit):
+    new = REWRITTEN.get(commit)
+    return f"commit {new[:7]} ({commit[:7]} in the raw files)" if new else f"commit {commit[:7]}"
+
+
 class Results:
     def __init__(self, directory=FINAL):
         self.dir = directory
         self.environment = json.loads((directory/"environment.json").read_text())
         self.commit = self.environment["commit"]
+        self.label = commit_label(self.commit)
         self.first, self.again, self.used = {}, {}, {}
         for exp in ("matrix", "sync", "reads", "delay", "group", "etcd", "recovery", "compaction"):
             if not (directory/exp).exists():
@@ -524,7 +536,7 @@ class Chart:
             every.append(reference[1])
         for i, (name, series) in enumerate(panels.items()):
             self.panel(left+(i % across)*(w+left), top+(i//across)*(h+66), w, h, name, series, every, reference, x_title)
-        notes = [self.text(16, height-14, note, SOFT, 11)]
+        notes = [self.text(16, height-14-14*i, line, SOFT, 11) for i, line in enumerate(reversed(note.split("\n")))]
         self.svg = "\n".join([f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" '
                               'font-family="system-ui, sans-serif" font-size="12">', f"<title>{html.escape(title)}</title>",
                               f"<desc>{html.escape(run.LIMIT)}</desc>", '<rect width="100%" height="100%" fill="#ffffff"/>',
@@ -586,7 +598,7 @@ class Chart:
 
 def plots(r):
     out = {}
-    foot = f"commit {r.commit[:7]} · median, whiskers min to max of the trials · {LINK}"
+    foot = f"{r.label} · median, whiskers min to max of the trials\n{LINK}"
     sync_p50 = None
     if (r.dir/"fsync").exists():
         f = fsync_rows(r.dir/"fsync")
@@ -626,7 +638,7 @@ def plots(r):
         e = events(r.dir/"failover")
         names = ["election started", "election won", "first confirmed write"]
         out["failover"] = Chart("Twenty leader kills", "milliseconds after the kill", names,
-                                f"commit {r.commit[:7]} · each mark is one kill · {LINK}", {"": {
+                                f"{r.label} · each mark is one kill\n{LINK}", {"": {
                                     n: {x["name"].removeprefix("kill-"): [x[k]] for x in e if x[k]} for n, k in zip(names, ("started", "won", "write"))}}, x_title="kill")
     if "recovery" in r.used:
         s = storage(r.dir/"recovery")

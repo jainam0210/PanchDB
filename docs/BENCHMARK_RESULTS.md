@@ -1,6 +1,6 @@
 # Benchmark results
 
-Measured on 2026-12-26 at commit `afb34025f99ff92a403926ab01909fc1de091540`. Every table and plot here is made by `benchmarks/report.py` from the raw files in [benchmarks/results/final](../benchmarks/results/final/README.md). Numbers in the text come from these tables, or name their file.
+Measured on 2026-12-26 at commit `7df4644f07eae43d68356f779a1956fa207761c8`. The history of the repository was rewritten once to remove a private planning file, so the raw files name the old ID, `afb3402`. Every table and plot here is made by `benchmarks/report.py` from the raw files in [benchmarks/results/final](../benchmarks/results/final/README.md). Numbers in the text come from these tables, or name their file.
 
 **Read these limits first.** All nodes share one laptop, one SSD and no real network. The load is closed-loop: each client sends its next request only after the last reply, so the latencies hide how long requests that arrive at a fixed rate would have waited during a stall. Recovery reads a warm page cache. The numbers describe this machine and not a deployment.
 
@@ -619,7 +619,7 @@ The database only waited longer here. Why the SSD slowed down is unexplained. It
 
 ## Reproduce
 
-Use a clean checkout of the commit above, with etcd 3.6.5 on `PATH`, and stop other programs. `final.py` reads the sensors and core numbers of this laptop, so another machine needs changes at the top of that file. It refuses to overwrite results, so move `benchmarks/results/final` away first.
+Use a clean checkout of commit `1319b05`, with etcd 3.6.5 on `PATH`, and stop other programs. That commit has the same database code and the same suites as the measured one. It adds `final.py` and `report.py`, and does not contain the results yet. `final.py` reads the sensors and core numbers of this laptop, so another machine needs changes at the top of that file. It refuses to overwrite results or to run with changed files, so it cannot start in a later commit, where the results are part of the repository.
 
 ```sh
 make build bench-etcd

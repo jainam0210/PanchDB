@@ -1,6 +1,6 @@
 # Raw files of the final measurements
 
-Measured on 2026-12-26 at commit `afb34025f99ff92a403926ab01909fc1de091540`. The report is [docs/BENCHMARK_RESULTS.md](../../../docs/BENCHMARK_RESULTS.md), with the conditions and limits.
+Measured on 2026-12-26 at commit `7df4644f07eae43d68356f779a1956fa207761c8`. The history of the repository was rewritten once to remove a private planning file, so the raw files name the old ID, `afb3402`. The report is [docs/BENCHMARK_RESULTS.md](../../../docs/BENCHMARK_RESULTS.md), with the conditions and limits.
 
 | Path | Content |
 |---|---|
